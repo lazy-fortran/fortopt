@@ -1,0 +1,16 @@
+.provenance/
+build/
+.fpm/
+.cache/
+*.mod
+*.smod
+*.o
+*.a
+*.so
+*.d
+*.gcda
+*.gcno
+*.prof
+*.png
+*.svg
+*.pdf
