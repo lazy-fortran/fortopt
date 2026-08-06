@@ -18,13 +18,25 @@ module fortopt_objective
             real(dp), intent(out) :: gradient(:)
             type(fortnum_status_t), intent(out) :: status
         end subroutine objective_gradient_proc
+
+        subroutine objective_gradient_context_proc(context, x, value, gradient, status)
+            import dp, fortnum_status_t
+            class(*), intent(inout) :: context
+            real(dp), intent(in) :: x(:)
+            real(dp), intent(out) :: value
+            real(dp), intent(out) :: gradient(:)
+            type(fortnum_status_t), intent(out) :: status
+        end subroutine objective_gradient_context_proc
     end interface
 
     type, public :: objective_t
         integer :: n_parameters = 0
         procedure(objective_gradient_proc), pointer, nopass :: callback => null()
+        procedure(objective_gradient_context_proc), pointer, nopass :: context_callback => null()
+        class(*), pointer :: context => null()
     contains
         procedure, public :: initialize => objective_initialize
+        procedure, public :: initialize_context => objective_initialize_context
         procedure, public :: value_gradient => objective_value_gradient
     end type objective_t
 
@@ -48,6 +60,7 @@ module fortopt_objective
     end type convergence_state_t
 
     public :: objective_gradient_proc
+    public :: objective_gradient_context_proc
     public :: convergence_reset
     public :: convergence_update
 
@@ -66,8 +79,28 @@ contains
         end if
         self%n_parameters = n_parameters
         self%callback => callback
+        nullify(self%context_callback, self%context)
         call status_set(status, FORTNUM_OK, "")
     end subroutine objective_initialize
+
+    subroutine objective_initialize_context(self, n_parameters, context, callback, status)
+        class(objective_t), intent(out) :: self
+        integer, intent(in) :: n_parameters
+        class(*), target, intent(inout) :: context
+        procedure(objective_gradient_context_proc) :: callback
+        type(fortnum_status_t), intent(out) :: status
+
+        if (n_parameters < 1) then
+            call status_set(status, FORTNUM_DOMAIN_ERROR, &
+                "objective: parameter count must be positive")
+            return
+        end if
+        self%n_parameters = n_parameters
+        nullify(self%callback)
+        self%context_callback => callback
+        self%context => context
+        call status_set(status, FORTNUM_OK, "")
+    end subroutine objective_initialize_context
 
     subroutine objective_value_gradient(self, x, value, gradient, status)
         class(objective_t), intent(in) :: self
@@ -76,7 +109,8 @@ contains
         real(dp), intent(out) :: gradient(:)
         type(fortnum_status_t), intent(out) :: status
 
-        if (.not. associated(self%callback)) then
+        if (.not. associated(self%callback) .and. &
+                .not. associated(self%context_callback)) then
             call status_set(status, FORTNUM_DOMAIN_ERROR, &
                 "objective: callback is not initialized")
             return
@@ -86,7 +120,16 @@ contains
                 "objective: parameter or gradient shape is invalid")
             return
         end if
-        call self%callback(x, value, gradient, status)
+        if (associated(self%context_callback)) then
+            if (.not. associated(self%context)) then
+                call status_set(status, FORTNUM_DOMAIN_ERROR, &
+                    "objective: context callback has no context")
+                return
+            end if
+            call self%context_callback(self%context, x, value, gradient, status)
+        else
+            call self%callback(x, value, gradient, status)
+        end if
     end subroutine objective_value_gradient
 
     subroutine convergence_reset(state, options, status)
