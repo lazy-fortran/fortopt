@@ -45,8 +45,11 @@ is part of the completion evidence.
   Armijo backtracking, and safeguarded limited-memory curvature pairs. Its
   bounded quadratic and Rosenbrock tests check active bounds, convergence,
   finite iterates, and curvature updates against hand-derived objectives.
-- [ ] Add Levenberg-Marquardt and Gauss-Newton using `fortnum` JVP/VJP and
-  linear-solve derivative boundaries.
+- [x] Add Levenberg-Marquardt and Gauss-Newton using `fortnum` JVP/VJP and
+  linear-solve derivative boundaries. `fortopt_least_squares` assembles a
+  dense normal system from residual products, solves it through
+  `fortnum_linalg`, and exposes separate LM and GN entry points. Independent
+  linear-residual tests check both convergence and the JVP/VJP adjoint identity.
 - [ ] Add trust-region and Newton-Krylov methods using HVPs from `fortad`.
 - [ ] Add deterministic, threaded CPU benchmarks and pinned external baselines.
 - [ ] Add `nvfortran`/CUDA builds, device correctness tests, and CPU/GPU plots.
