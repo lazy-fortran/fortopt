@@ -4,7 +4,8 @@
 It is a separate dependency of `fortml`, so model code can depend on stable
 optimizer interfaces without moving optimization state into numerical kernels.
 
-Adam, bound-constrained L-BFGS-B, Levenberg-Marquardt, and Gauss-Newton are
-implemented. Least-squares models provide residual value, JVP, and VJP
-callbacks; the dense normal system is solved through `fortnum`. Trust-region
-methods and Newton-Krylov remain gated in [ROADMAP.md](ROADMAP.md).
+Adam, bound-constrained L-BFGS-B, Levenberg-Marquardt, Gauss-Newton, and a
+trust-region Newton–Krylov method are implemented. Least-squares models
+provide residual value, JVP, and VJP callbacks; the dense normal system is
+solved through `fortnum`. Newton–Krylov consumes an objective HVP callback and
+uses truncated conjugate gradients.

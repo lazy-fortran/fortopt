@@ -50,7 +50,11 @@ is part of the completion evidence.
   dense normal system from residual products, solves it through
   `fortnum_linalg`, and exposes separate LM and GN entry points. Independent
   linear-residual tests check both convergence and the JVP/VJP adjoint identity.
-- [ ] Add trust-region and Newton-Krylov methods using HVPs from `fortad`.
+- [x] Add trust-region and Newton-Krylov methods using HVPs from `fortad`.
+  `fortopt_newton_krylov` uses truncated conjugate gradients, negative-curvature
+  and trust-boundary exits, ratio-based radius updates, and an objective-facing
+  HVP callback. Its convex quadratic oracle checks convergence and trust-step
+  acceptance against a hand-derived Hessian-vector product.
 - [ ] Add deterministic, threaded CPU benchmarks and pinned external baselines.
 - [ ] Add `nvfortran`/CUDA builds, device correctness tests, and CPU/GPU plots.
 - [ ] Publish the repository and benchmark artifacts under the MIT license.
