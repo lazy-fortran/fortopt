@@ -39,8 +39,12 @@ is part of the completion evidence.
 - [x] Add objective/gradient procedure interfaces and a reusable convergence
   harness. `fortopt_objective` validates callback dimensions and centralizes
   gradient/step/objective stopping reasons for every downstream optimizer.
-- [ ] Add limited-memory BFGS with the bound-constrained L-BFGS-B line-search
-  contract and independent convergence cases.
+- [x] Add limited-memory BFGS with the bound-constrained L-BFGS-B line-search
+  contract and independent convergence cases. `fortopt_lbfgsb` keeps a
+  caller-owned box-feasible parameter vector, projected-gradient stopping,
+  Armijo backtracking, and safeguarded limited-memory curvature pairs. Its
+  bounded quadratic and Rosenbrock tests check active bounds, convergence,
+  finite iterates, and curvature updates against hand-derived objectives.
 - [ ] Add Levenberg-Marquardt and Gauss-Newton using `fortnum` JVP/VJP and
   linear-solve derivative boundaries.
 - [ ] Add trust-region and Newton-Krylov methods using HVPs from `fortad`.
