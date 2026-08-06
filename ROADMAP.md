@@ -36,8 +36,9 @@ is part of the completion evidence.
   rules, performance metadata, and cluster `nvfortran` gate.
 - [x] Implement Adam with validated hyperparameters and persistent first and
   second moments.
-- [ ] Add objective/gradient procedure interfaces and a reusable convergence
-  harness.
+- [x] Add objective/gradient procedure interfaces and a reusable convergence
+  harness. `fortopt_objective` validates callback dimensions and centralizes
+  gradient/step/objective stopping reasons for every downstream optimizer.
 - [ ] Add limited-memory BFGS with the bound-constrained L-BFGS-B line-search
   contract and independent convergence cases.
 - [ ] Add Levenberg-Marquardt and Gauss-Newton using `fortnum` JVP/VJP and
