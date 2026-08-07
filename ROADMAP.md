@@ -36,6 +36,12 @@ is part of the completion evidence.
   rules, performance metadata, and cluster `nvfortran` gate.
 - [x] Implement Adam with validated hyperparameters and persistent first and
   second moments.
+- [x] Implement AdamW with decoupled weight decay and explicit persistent
+  moments.
+- [x] Implement Adagrad with a validated accumulated-square recurrence and
+  explicit checkpointable state. Its update is value-only; optimizer-trajectory
+  derivatives remain an explicit FortML boundary until a differentiable state
+  product is added.
 - [x] Add objective/gradient procedure interfaces and a reusable convergence
   harness. `fortopt_objective` validates callback dimensions and centralizes
   gradient/step/objective stopping reasons for every downstream optimizer.
