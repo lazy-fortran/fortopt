@@ -84,6 +84,7 @@ contains
             self%learning_rate <= 0.0_dp .or. &
             .not. ieee_is_finite(self%momentum) .or. &
             self%momentum < 0.0_dp .or. self%momentum >= 1.0_dp .or. &
+            (self%nesterov .and. self%momentum <= 0.0_dp) .or. &
             any(.not. ieee_is_finite(gradient))) then
             call status_set(status, FORTNUM_DOMAIN_ERROR, &
                 "sgd: invalid state or non-finite gradient")

@@ -78,6 +78,11 @@ contains
             write (error_unit, '(a)') "FAIL [sgd] non-finite gradient accepted"
             failures = failures + 1
         end if
+        call optimizer%initialize(1, status, nesterov=.true.)
+        if (status_ok(status)) then
+            write (error_unit, '(a)') "FAIL [sgd] zero-momentum Nesterov accepted"
+            failures = failures + 1
+        end if
     end subroutine test_invalid_state
 
 end program test_sgd
