@@ -205,8 +205,12 @@ contains
         real(dp) :: directional_derivative, gradient_norm
         integer :: n, m, iteration, damping_attempt, line_search, j, info
         logical :: accepted
+        !! Default-initialized instances, standing in for empty
+        !! structure constructors: nvfortran rejects `T()` outright,
+        !! and a declared local carries the same default init.
+        type(least_squares_result_t) :: least_squares_result_t_default
 
-        result = least_squares_result_t()
+        result = least_squares_result_t_default
         call validate_options(options, status)
         if (status%code /= FORTNUM_OK) return
         n = problem%n_parameters

@@ -67,8 +67,12 @@ contains
         real(dp) :: step_norm
         integer :: iteration
         logical :: hit_boundary, accepted
+        !! Default-initialized instances, standing in for empty
+        !! structure constructors: nvfortran rejects `T()` outright,
+        !! and a declared local carries the same default init.
+        type(newton_krylov_result_t) :: newton_krylov_result_t_default
 
-        result = newton_krylov_result_t()
+        result = newton_krylov_result_t_default
         call validate_options(options, status)
         if (status%code /= FORTNUM_OK) return
         if (size(x) < 1 .or. size(x) /= objective%n_parameters) then

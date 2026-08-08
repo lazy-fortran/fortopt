@@ -53,8 +53,12 @@ contains
         real(dp) :: directional_derivative, step_length, norm_scale
         integer :: n, history_count, iteration, line_search, k
         logical :: accepted, use_fallback
+        !! Default-initialized instances, standing in for empty
+        !! structure constructors: nvfortran rejects `T()` outright,
+        !! and a declared local carries the same default init.
+        type(lbfgsb_result_t) :: lbfgsb_result_t_default
 
-        result = lbfgsb_result_t()
+        result = lbfgsb_result_t_default
         call validate_options(options, status)
         if (status%code /= FORTNUM_OK) return
         n = size(x)
