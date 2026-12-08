@@ -137,10 +137,14 @@ contains
                     if (st /= OPT_OK .or. positive) exit
                     aug = merge(aug0, 10*aug, aug == 0.0_dp)
                 end do
-                ! W negative on the null space itself: rho cannot help, and a large
-                ! rho would only worsen the conditioning
-                if (.not. positive .and. aug > 0.0_dp) then
-                    aug = 0
+                ! W negative on the null space itself: no rho makes W + rho A^T A
+                ! positive definite, but the last rho tried stays. Then W + sigma D
+                ! + rho A^T A turns positive definite where W + sigma D does on the
+                ! null space, up to O(1/rho), so the shift of the tangential
+                ! subproblem is not held above that threshold by curvature off the
+                ! null space, which the tangential step never sees
+                if (k > 6) then
+                    aug = aug/10
                     call problem%constraint_curvature(mu, aug, st)
                 end if
                 model = .true.
@@ -248,11 +252,13 @@ contains
         end do
     contains
         subroutine trial(xx, ratio)
-            ! merit ratio at xx; the trapezoidal change of f inside its
-            ! roundoff band
+            ! merit ratio at xx; inside the roundoff band of f, the change of
+            ! the Lagrangian f + mu . c at fixed mu by the trapezoidal rule:
+            ! near a constrained solution its multiplier term cancels the
+            ! change of f, so the difference of the values is roundoff
             real(dp), intent(in) :: xx(:)
             real(dp), intent(out) :: ratio
-            real(dp) :: df
+            real(dp) :: dl
             ratio = -1.0_dp
             call problem%evaluate(xx, ft, st)
             result%evaluations = result%evaluations + 1
@@ -263,26 +269,21 @@ contains
             end if
             call problem%constraints(xx, ct, st)
             if (st /= OPT_OK .or. .not. ieee_is_finite(ft)) return
-            df = f - ft
-            if (abs(df) <= 100*epsilon(1.0_dp)*max(abs(f), abs(ft))) then
+            ! on c = 0 (manifold) f equals the Lagrangian
+            dl = f - ft
+            if (.not. manifold) dl = dl + dot_product(mu, c - ct)
+            if (abs(dl) <= 100*epsilon(1.0_dp)*max(abs(f), abs(ft))) then
                 call problem%evaluate(xx, ft, st, gt)
                 result%evaluations = result%evaluations + 1
                 result%gradients = result%gradients + 1
                 if (st /= OPT_OK) return
-                if (manifold) then
-                    ! on c = 0, f equals the Lagrangian f + mu . c at fixed mu, and
-                    ! its gradient is small near the solution, unlike g
-                    call problem%constraint_jacobian(xx, at, st)
-                    if (st /= OPT_OK) return
-                    df = -0.5_dp*dot_product(g + matmul(transpose(a), mu) + gt &
-                        + matmul(transpose(at), mu), xx - x)
-                else
-                    df = -0.5_dp*dot_product(g + gt, xx - x)
-                end if
+                call problem%constraint_jacobian(xx, at, st)
+                if (st /= OPT_OK) return
+                dl = -0.5_dp*dot_product(g + matmul(transpose(a), mu) + gt &
+                    + matmul(transpose(at), mu), xx - x)
             end if
-            ared = df
-            if (.not. manifold) ared = df + dot_product(mu, c - ct) &
-                + 0.5_dp*nu*(sum(c**2) - sum(ct**2))
+            ared = dl
+            if (.not. manifold) ared = dl + 0.5_dp*nu*(sum(c**2) - sum(ct**2))
             ratio = ared/pred
         end subroutine trial
     end subroutine equality_trust_region
