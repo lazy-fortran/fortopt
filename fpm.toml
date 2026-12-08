@@ -26,8 +26,8 @@ output_dir = "./build/doc"
 page_dir = "./docs"
 front_page = '''
 fortopt contains optimizers for modern Fortran: Adam, AdamW, Adagrad, RMSprop,
-SGD, bound-constrained L-BFGS-B, Levenberg-Marquardt, Gauss-Newton and a
-trust-region Newton-Krylov method.
+SGD, dense BFGS, bound-constrained L-BFGS-B, Levenberg-Marquardt,
+Gauss-Newton, a trust-region Newton-Krylov method and Newton-MR.
 
 - [User guide](|url|/page/user/index.html): installation, licensing
 - [Developer guide](|url|/page/developer/index.html): build, tests
