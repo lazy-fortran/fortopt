@@ -354,6 +354,14 @@ contains
                     boundary = .true.
                 end if
             end if
+            ! hard case: the shift stopped at the threshold where W + sigma D
+            ! turns positive definite on the null space while the step stays
+            ! inside; the direction of the smallest eigenvalue there takes it
+            ! to the boundary (Nocedal and Wright section 4.3)
+            if (.not. boundary .and. lam > 0.0_dp .and. wn < radius .and. hi < huge(1.0_dp)) then
+                call hard_case()
+                if (info /= TR_CONVERGED) return
+            end if
         end if
         ! projected Cauchy point
         call problem%apply(w, bv)
@@ -371,6 +379,38 @@ contains
             end if
         end if
     contains
+        subroutine hard_case()
+            ! inverse iteration with the null-space solve at sigma = hi
+            real(dp) :: b, cc, tau(2), mt(2)
+            integer :: jj
+            call problem%factor(hi, positive, st)
+            nfac = nfac + 1
+            if (positive) call schur(positive)
+            if (.not. positive) return
+            w = -csolve(rt)
+            do jj = 1, size(z)
+                z(jj) = 1.0_dp + 0.1_dp*mod(jj, 7)
+            end do
+            z = csolve(d*z)
+            do jj = 1, 5
+                z = z/dnorm(z, d)
+                z = csolve(d*z)
+            end do
+            z = z/dnorm(z, d)
+            b = 2*dot_product(d*w, z); cc = dnorm(w, d)**2 - radius**2
+            tau(1) = (-b + sqrt(max(b**2 - 4*cc, 0.0_dp)))/2
+            tau(2) = (-b - sqrt(max(b**2 - 4*cc, 0.0_dp)))/2
+            do jj = 1, 2
+                wd = w + tau(jj)*z
+                call problem%apply(wd, bv)
+                mt(jj) = dot_product(rt, wd) + 0.5_dp*dot_product(wd, bv)
+            end do
+            jj = merge(1, 2, mt(1) <= mt(2))
+            w = w + tau(jj)*z
+            wn = dnorm(w, d)
+            boundary = .true.
+        end subroutine hard_case
+
         subroutine schur(ok)
             ! Y = K^-1 A^T and the Cholesky factor of S = A Y
             logical, intent(out) :: ok
