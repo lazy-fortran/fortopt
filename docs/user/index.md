@@ -40,6 +40,7 @@ supplies kinds, status codes and dense linear algebra.
 | [Dense BFGS](local-methods.html) | `fortopt_bfgs` | `bfgs_minimize` |
 | [Stationary-point refinement](local-methods.html) | `fortopt_stationary` | `stationary_refine` |
 | Levenberg-Marquardt, Gauss-Newton | `fortopt_least_squares` | `levenberg_marquardt_t`, `gauss_newton_t` |
+| Levenberg-Marquardt as a trust-region method (More 1978) on a dense Jacobian | `fortopt_levenberg_marquardt` | `levenberg_marquardt` on `residual_problem_t` |
 | Trust-region Newton, exact or Steihaug-CG subproblem | `fortopt_trust_region` | `trust_region_newton` on `smooth_problem_t` |
 | Dense Hessian for trust-region Newton | `fortopt_dense_problem` | `dense_problem_t` |
 | Equality constraints $c(x)=0$: trust-region SQP (Byrd-Omojokun) on the application's factor and solve | `fortopt_equality_trust_region` | `equality_trust_region` on `constrained_problem_t` |
