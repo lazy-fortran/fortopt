@@ -62,9 +62,62 @@ is part of the completion evidence.
   Steihaug truncated conjugate gradients on the Hessian action, preconditioned
   by that factorization where it exists. Quadratic, Rosenbrock, saddle and
   domain cases check convergence, the hard case and negative-curvature exits.
+- [x] Add equality-constrained trust-region SQP (Byrd-Omojokun) with an
+  augmented-Lagrangian merit. Positive definiteness is required on the null
+  space of the constraint Jacobian only, and the tangential subproblem
+  handles the hard case.
+- [x] Add trust-region Levenberg-Marquardt (Moré) on a residual and its dense
+  Jacobian. Steps come from QR factors, never from the normal equations.
 - [ ] Add deterministic, threaded CPU benchmarks and pinned external baselines.
 - [ ] Add `nvfortran`/CUDA builds, device correctness tests, and CPU/GPU plots.
 - [ ] Publish the repository and benchmark artifacts under the MIT license.
+
+## Constrained, state-constrained and design optimization
+
+fortopt is to cover every method that single-stage and multi-stage design
+loops, parameter estimation and inverse problems need, at least as well as
+the established packages. Problems define states, designs, objectives and
+constraints through the callback interfaces. fortopt never contains a
+physics model. Every item follows the completion rules above, states its
+convergence result in fortopt-proofs where one exists, and is benchmarked
+against the external baseline named with it, run out of process under
+[licensing](docs/user/licensing.md).
+
+- [ ] Interior point for inequality constraints c(x) >= 0: logarithmic barrier
+  with the barrier parameter driven to zero, primal-dual steps on the KKT
+  system through the application's factorization, trust-region or filter
+  globalisation (Nocedal and Wright, ch. 19). Oracle: KKT residual and
+  complementarity on problems with known active sets. Baseline: Ipopt.
+- [ ] Bound constraints for trust-region Newton and Levenberg-Marquardt by
+  affine scaling of the trust region. Baseline: SciPy `least_squares`
+  (`trf`).
+- [ ] Reduced-space state-constrained problems: state u, design c, state
+  equation F(u, c) = 0 solved by any fortopt method, objective gradient by the
+  adjoint equation with the state's factorization, Hessian action by the
+  second-order adjoint. Oracle: adjoint identity and Taylor remainder orders.
+- [ ] Full-space SQP for the same problems on the KKT system in state, design
+  and multiplier, with reduced-Hessian or Schur-complement solves (Nocedal and
+  Wright, ch. 18). Oracle: agreement with the reduced-space solution.
+  Measure: state solves per design step against the reduced space.
+- [ ] Continuation: a parameter path from a solved to a target problem,
+  tangent or secant predictor, any fortopt solver as corrector, step length
+  from the corrector's iteration count.
+- [ ] Multistart: seeds from a low-discrepancy sequence or the caller, local
+  solves, minima deduplicated by distance and value, each with its
+  first- and second-order certificate.
+- [ ] Multi-objective: weighted sum, epsilon-constraint and normal boundary
+  intersection, giving a Pareto front with a KKT certificate per point.
+- [ ] Objective composition: named terms with weights, targets and scales,
+  value, gradient and Hessian action by the chain rule over the terms, each
+  term behind the smooth or residual interface.
+- [ ] Derivative-free methods for few unknowns and black boxes: Nelder-Mead,
+  DIRECT and CMA-ES. Baselines: NLopt and pycma.
+- [ ] Sample-average objectives for robustness against parameter
+  perturbations.
+
+The common benchmark set is a CUTEst subset plus application problems, run
+against Ipopt, SciPy, Ceres, NLopt and Optim.jl with the metadata of the
+completion rules.
 
 ## Research record
 
