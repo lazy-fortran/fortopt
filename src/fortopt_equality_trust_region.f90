@@ -69,9 +69,9 @@ contains
         type(equality_trust_region_result_t), intent(out) :: result
         real(dp), allocatable :: g(:), gt(:), c(:), ct(:), a(:, :), at(:, :), d(:), mu(:)
         real(dp), allocatable :: v(:), w(:), p(:), xt(:), wp(:), r(:)
-        real(dp) :: f, ft, target, radius, rt, nu, pred, ared, rho, q, dc, pd, vd
-        logical :: model, boundary, manifold
-        integer :: n, m, st, it, nfac, info
+        real(dp) :: f, ft, target, radius, rt, nu, pred, ared, rho, q, dc, pd, vd, aug, aug0
+        logical :: model, boundary, manifold, positive
+        integer :: n, m, st, it, nfac, info, k
 
         if (.not. (options%eta >= 0.0_dp .and. options%eta < 0.25_dp .and. &
                    options%kappa > 0.0_dp .and. options%kappa < 3.0_dp .and. &
@@ -116,10 +116,32 @@ contains
                 end if
                 call problem%scaling(d)
                 mu = -normal_solve(a, d, matmul(a, g/d))
-                call problem%constraint_curvature(mu, st)
-                if (st /= OPT_OK) then
-                    result%status = TR_EVALUATION_FAILED
-                    return
+                ! the step needs W positive definite on the null space of A only:
+                ! where W itself is not, rho A^T A is raised first (it leaves the
+                ! null space alone), the shift of the subproblem only after that
+                aug = 0
+                aug0 = maxval(d)/max(maxval(sum(a**2, dim=2)), tiny(1.0_dp))
+                do k = 0, 6
+                    call problem%constraint_curvature(mu, aug, st)
+                    if (st == OPT_NOT_PROVIDED .and. aug > 0.0_dp) then
+                        call problem%constraint_curvature(mu, 0.0_dp, st)
+                        aug = 0
+                        exit
+                    end if
+                    if (st /= OPT_OK) then
+                        result%status = TR_EVALUATION_FAILED
+                        return
+                    end if
+                    call problem%factor(0.0_dp, positive, st)
+                    result%factorizations = result%factorizations + 1
+                    if (st /= OPT_OK .or. positive) exit
+                    aug = merge(aug0, 10*aug, aug == 0.0_dp)
+                end do
+                ! W negative on the null space itself: rho cannot help, and a large
+                ! rho would only worsen the conditioning
+                if (.not. positive .and. aug > 0.0_dp) then
+                    aug = 0
+                    call problem%constraint_curvature(mu, aug, st)
                 end if
                 model = .true.
                 if (it == 1) then
@@ -167,7 +189,9 @@ contains
             ! decrease of nu |c|^2/2 under the linearised constraints
             ! (g + A^T mu).p equals g.p + mu.A v for A w = 0, and is small near
             ! the solution where g itself is mostly normal to the constraints
-            q = dot_product(g + matmul(transpose(a), mu), p) + 0.5_dp*dot_product(p, wp)
+            ! rho A^T A is no part of the Lagrangian: its share of p.W p is taken out
+            q = dot_product(g + matmul(transpose(a), mu), p) + 0.5_dp*dot_product(p, wp) &
+                - 0.5_dp*aug*sum(matmul(a, p)**2)
             dc = 0.5_dp*(sum(c**2) - sum((c + matmul(a, v))**2))
             if (dc > 0.0_dp .and. norm2(c) > options%constraint_tolerance .and. .not. manifold) &
                 nu = max(nu, q/(0.7_dp*dc) + 1.0e-8_dp)

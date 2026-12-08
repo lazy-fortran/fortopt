@@ -55,12 +55,17 @@ contains
         status = OPT_NOT_PROVIDED
     end subroutine no_retract
 
-    subroutine no_curvature(self, mu, status)
-        !! add sum mu_i hess c_i to the model of the last hessian call;
-        !! linear constraints need nothing
+    subroutine no_curvature(self, mu, rho, status)
+        !! make the model of the last hessian call H + sum mu_i hess c_i +
+        !! rho A^T A, rebuilt from H on every call. rho A^T A vanishes on the
+        !! null space of A, where the step lives, and makes the model positive
+        !! definite where H is so only on that null space (Finsler). Linear
+        !! constraints need no curvature; without an implementation only rho = 0
+        !! is available.
         class(constrained_problem_t), intent(inout) :: self
-        real(dp), intent(in) :: mu(:)
+        real(dp), intent(in) :: mu(:), rho
         integer, intent(out) :: status
         status = 0
+        if (rho /= 0.0_dp) status = OPT_NOT_PROVIDED
     end subroutine no_curvature
 end module fortopt_constrained_problem
