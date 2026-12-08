@@ -9,7 +9,7 @@ module test_equality_problems
     !> two unknowns, one constraint, dense Hessian of the Lagrangian
     type, extends(constrained_problem_t) :: small_t
         integer :: kind = 0
-        real(dp) :: b(2, 2) = 0, d(2) = 1
+        real(dp) :: b(2, 2) = 0, d(2) = 1, xlast(2) = 0
         type(cholesky_factorization_t) :: chol
     contains
         procedure :: evaluate => small_evaluate
@@ -24,7 +24,7 @@ module test_equality_problems
         procedure :: constraint_curvature => small_curvature
     end type
 
-    integer, parameter :: LINEAR = 1, HS6 = 2, CIRCLE = 3, GAUGE = 4, RAYLEIGH = 5
+    integer, parameter :: LINEAR = 1, HS6 = 2, CIRCLE = 3, GAUGE = 4, RAYLEIGH = 5, INDEFINITE = 6
 
     !> the same problems with a retraction onto c = 0
     type, extends(small_t) :: retracted_t
@@ -58,6 +58,9 @@ contains
         case (RAYLEIGH)
             f = 2*x(1)**2 + 2*x(1)*x(2) + 3*x(2)**2
             if (present(g)) g = [4*x(1) + 2*x(2), 2*x(1) + 6*x(2)]
+        case (INDEFINITE)
+            f = (x(1) - 1)**2 - 3*x(2)**2 + x(1)*x(2)
+            if (present(g)) g = [2*(x(1) - 1) + x(2), -6*x(2) + x(1)]
         end select
         status = OPT_OK
     end subroutine
@@ -67,6 +70,7 @@ contains
         real(dp), intent(in) :: x(:)
         integer, intent(out) :: status
         real(dp) :: q
+        self%xlast = x
         select case (self%kind)
         case (LINEAR)
             self%b = reshape([2.0_dp, 0.0_dp, 0.0_dp, 2.0_dp], [2, 2])
@@ -80,15 +84,22 @@ contains
             self%b(1, 2) = 8*x(1)*x(2); self%b(2, 1) = self%b(1, 2)
         case (RAYLEIGH)
             self%b = reshape([4.0_dp, 2.0_dp, 2.0_dp, 6.0_dp], [2, 2])
+        case (INDEFINITE)
+            self%b = reshape([2.0_dp, 1.0_dp, 1.0_dp, -6.0_dp], [2, 2])
         end select
         self%d = max(abs([self%b(1, 1), self%b(2, 2)]), 1.0_dp)
         status = OPT_OK
     end subroutine
 
-    subroutine small_curvature(self, mu, status)
+    subroutine small_curvature(self, mu, rho, status)
+        ! rebuilt from the objective's Hessian on every call
         class(small_t), intent(inout) :: self
-        real(dp), intent(in) :: mu(:)
+        real(dp), intent(in) :: mu(:), rho
         integer, intent(out) :: status
+        real(dp) :: a(1, 2)
+        call self%hessian(self%xlast, status)
+        call self%constraint_jacobian(self%xlast, a, status)
+        self%b = self%b + rho*matmul(transpose(a), a)
         select case (self%kind)
         case (HS6)
             self%b(1, 1) = self%b(1, 1) - 20*mu(1)
@@ -157,6 +168,8 @@ contains
             c(1) = x(2) - x(1)
         case (RAYLEIGH)
             c(1) = 0.5_dp*(x(1)**2 + x(2)**2 - 1)
+        case (INDEFINITE)
+            c(1) = x(2) - 0.5_dp*x(1)
         end select
         status = OPT_OK
     end subroutine
@@ -177,6 +190,8 @@ contains
             a(1, :) = [-1.0_dp, 1.0_dp]
         case (RAYLEIGH)
             a(1, :) = x
+        case (INDEFINITE)
+            a(1, :) = [-0.5_dp, 1.0_dp]
         end select
         status = OPT_OK
     end subroutine
@@ -223,6 +238,7 @@ program test_equality_trust_region
     call manifold_case(CIRCLE, [1.0_dp, -0.5_dp], [-1.0_dp, -1.0_dp], 'retracted: linear objective on a circle')
     call manifold_case(GAUGE, [1.5_dp, 0.2_dp], [sqrt(0.5_dp), sqrt(0.5_dp)], 'retracted: flat circle, angle fixed')
     call manifold_case(RAYLEIGH, [1.0_dp, 0.3_dp], rayleigh_min(), 'retracted: Rayleigh quotient')
+    call indefinite_case()
     if (failures /= 0) then
         write (error_unit, '(i0,a)') failures, ' equality trust-region check(s) failed'
         error stop 1
@@ -257,6 +273,28 @@ contains
                    res%corrections == 0)) then
             failures = failures + 1
             write (error_unit, '(2a)') 'FAIL: ', label
+        end if
+    end subroutine
+
+    subroutine indefinite_case()
+        ! W = [2 1; 1 -6] is indefinite, positive on the null space of the
+        ! linear constraint x2 = x1/2: with rho A^T A the first step is the
+        ! exact Newton step on that null space and lands on (4/3, 2/3)
+        type(small_t) :: prob
+        type(equality_trust_region_options_t) :: opt
+        type(equality_trust_region_result_t) :: res
+        real(dp) :: x(2)
+        prob%kind = INDEFINITE
+        x = 0
+        opt%relative_tolerance = 1.0e-12_dp; opt%constraint_tolerance = 1.0e-12_dp
+        opt%initial_radius = 100
+        call equality_trust_region(prob, x, opt, res)
+        print '(a,i0,a,i0,a,es9.2)', 'indefinite W, positive on the null space: status ', &
+            res%status, ', iterations ', res%iterations, ', |x - x*| ', norm2(x - [4.0_dp, 2.0_dp]/3)
+        if (.not. (res%status == TR_CONVERGED .and. res%iterations == 1 .and. &
+                   norm2(x - [4.0_dp, 2.0_dp]/3) <= 1.0e-12_dp)) then
+            failures = failures + 1
+            write (error_unit, '(a)') 'FAIL: indefinite W, one Newton step on the null space'
         end if
     end subroutine
 
