@@ -43,6 +43,7 @@ supplies kinds, status codes and dense linear algebra.
 | Trust-region Newton, exact or Steihaug-CG subproblem | `fortopt_trust_region` | `trust_region_newton` on `smooth_problem_t` |
 | Dense Hessian for trust-region Newton | `fortopt_dense_problem` | `dense_problem_t` |
 | Equality constraints $c(x)=0$: trust-region SQP (Byrd-Omojokun) on the application's factor and solve | `fortopt_equality_trust_region` | `equality_trust_region` on `constrained_problem_t` |
+| Equality constraints with a retraction onto $c(x)=0$: Riemannian trust region (Absil, Baker and Gallivan) | `fortopt_equality_trust_region` | `equality_trust_region` on `constrained_problem_t` with `retract` |
 | [Newton-MR](local-methods.html) | `fortopt_newton_mr` | `newton_mr_problem_t` |
 | Objective and convergence interfaces | `fortopt_objective` | `objective_t` |
 

@@ -1,5 +1,5 @@
 module fortopt_equality_trust_region
-    !! Trust-region SQP for min f(x) subject to c(x) = 0 (Byrd and Omojokun;
+    !! Trust-region SQP for min f(x) subject to c(x) = 0 (Byrd and Omojokun, in
     !! Nocedal and Wright, Numerical Optimization, 2nd ed., section 18.5) in
     !! the norm |p|_D of the problem's scaling.
     !!
@@ -14,8 +14,14 @@ module fortopt_equality_trust_region
     !! merit is the augmented Lagrangian f + mu_k . c + nu |c|^2/2 at the
     !! current multipliers (Nocedal and Wright 18.62), smooth, so that Newton
     !! steps keep a ratio near one without the Maratos effect of an l1 or l2
-    !! penalty; nu is raised so that each step predicts a decrease. A
+    !! penalty, and nu is raised so that each step predicts a decrease. A
     !! rejected step is retried once with a second-order correction.
+    !!
+    !! When the problem provides a retraction onto c = 0, the method is the
+    !! Riemannian trust region of Absil, Baker and Gallivan (2007): the start
+    !! is retracted, every step is tangential, the trial point is retracted,
+    !! and the ratio compares the change of f with the model of the
+    !! Lagrangian, without normal step, penalty or correction.
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use fortnum_kinds, only: dp
     use fortopt_smooth_problem, only: OPT_OK, OPT_DOMAIN, OPT_NOT_PROVIDED
@@ -61,10 +67,10 @@ contains
         real(dp), intent(inout) :: x(:)
         type(equality_trust_region_options_t), intent(in) :: options
         type(equality_trust_region_result_t), intent(out) :: result
-        real(dp), allocatable :: g(:), gt(:), c(:), ct(:), a(:, :), d(:), mu(:)
+        real(dp), allocatable :: g(:), gt(:), c(:), ct(:), a(:, :), at(:, :), d(:), mu(:)
         real(dp), allocatable :: v(:), w(:), p(:), xt(:), wp(:), r(:)
         real(dp) :: f, ft, target, radius, rt, nu, pred, ared, rho, q, dc, pd, vd
-        logical :: model, boundary
+        logical :: model, boundary, manifold
         integer :: n, m, st, it, nfac, info
 
         if (.not. (options%eta >= 0.0_dp .and. options%eta < 0.25_dp .and. &
@@ -76,7 +82,12 @@ contains
         end if
         n = size(x); m = problem%constraint_count()
         allocate (g(n), gt(n), c(m), ct(m), a(m, n), d(n), mu(m), v(n), w(n), p(n), xt(n))
-        allocate (wp(n), r(n))
+        allocate (wp(n), r(n), at(m, n))
+        ! a retraction, if the problem has one, puts the start on c = 0
+        xt = x
+        call problem%retract(xt, st)
+        manifold = st == OPT_OK
+        if (manifold) x = xt
         call problem%evaluate(x, f, st, g)
         result%evaluations = 1; result%gradients = 1
         if (st == OPT_OK) call problem%constraints(x, c, st)
@@ -135,7 +146,8 @@ contains
             ! none once c is within its tolerance, where it would only chase
             ! roundoff and inflate the penalty
             v = 0
-            if (norm2(c) > options%constraint_tolerance) v = least_norm(a, d, c)
+            if (.not. manifold .and. norm2(c) > options%constraint_tolerance) &
+                v = least_norm(a, d, c)
             vd = dnorm(v, d)
             if (vd > options%zeta*radius) v = v*(options%zeta*radius/vd)
             vd = dnorm(v, d)
@@ -157,7 +169,7 @@ contains
             ! the solution where g itself is mostly normal to the constraints
             q = dot_product(g + matmul(transpose(a), mu), p) + 0.5_dp*dot_product(p, wp)
             dc = 0.5_dp*(sum(c**2) - sum((c + matmul(a, v))**2))
-            if (dc > 0.0_dp .and. norm2(c) > options%constraint_tolerance) &
+            if (dc > 0.0_dp .and. norm2(c) > options%constraint_tolerance .and. .not. manifold) &
                 nu = max(nu, q/(0.7_dp*dc) + 1.0e-8_dp)
             pred = -q + nu*dc
             pd = dnorm(p, d)
@@ -166,9 +178,16 @@ contains
                 return
             end if
             xt = x + p
-            call trial(xt, rho)
+            rho = -1.0_dp
+            if (manifold) then
+                call problem%retract(xt, st)
+                if (st == OPT_OK) call trial(xt, rho)
+            else
+                call trial(xt, rho)
+            end if
             if (result%status == TR_EVALUATION_FAILED) return
-            if (.not. rho > options%eta .and. norm2(c) <= 1.0e-2_dp*max(1.0_dp, norm2(x))) then
+            if (.not. manifold .and. .not. rho > options%eta .and. &
+                norm2(c) <= 1.0e-2_dp*max(1.0_dp, norm2(x))) then
                 ! second-order correction: the least-norm step back to c = 0
                 ! at the trial point
                 call problem%constraints(xt, ct, st)
@@ -226,9 +245,20 @@ contains
                 result%evaluations = result%evaluations + 1
                 result%gradients = result%gradients + 1
                 if (st /= OPT_OK) return
-                df = -0.5_dp*dot_product(g + gt, xx - x)
+                if (manifold) then
+                    ! on c = 0, f equals the Lagrangian f + mu . c at fixed mu, and
+                    ! its gradient is small near the solution, unlike g
+                    call problem%constraint_jacobian(xx, at, st)
+                    if (st /= OPT_OK) return
+                    df = -0.5_dp*dot_product(g + matmul(transpose(a), mu) + gt &
+                        + matmul(transpose(at), mu), xx - x)
+                else
+                    df = -0.5_dp*dot_product(g + gt, xx - x)
+                end if
             end if
-            ared = df + dot_product(mu, c - ct) + 0.5_dp*nu*(sum(c**2) - sum(ct**2))
+            ared = df
+            if (.not. manifold) ared = df + dot_product(mu, c - ct) &
+                + 0.5_dp*nu*(sum(c**2) - sum(ct**2))
             ratio = ared/pred
         end subroutine trial
     end subroutine equality_trust_region
