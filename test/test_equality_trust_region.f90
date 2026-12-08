@@ -216,6 +216,113 @@ contains
     end subroutine
 end module test_equality_problems
 
+module test_equality_saddle
+    !! f = (x1^2 - 1)^2 + (x2 - 1)^2 + x3^2 subject to x3 = 0, from the origin:
+    !! the gradient (0, -2, 0) has no part along x1, where the curvature is -4
+    use, intrinsic :: iso_fortran_env, only: dp => real64
+    use fortnum_status, only: fortnum_status_t, status_ok
+    use fortnum_cholesky, only: cholesky_factorization_t
+    use fortopt_smooth_problem, only: OPT_OK
+    use fortopt_constrained_problem, only: constrained_problem_t
+    implicit none
+    type, extends(constrained_problem_t) :: saddle3_t
+        real(dp) :: b(3, 3) = 0, d(3) = 1, xlast(3) = 0
+        type(cholesky_factorization_t) :: chol
+    contains
+        procedure :: evaluate => s_evaluate
+        procedure :: hessian => s_hessian
+        procedure :: apply => s_apply
+        procedure :: factor => s_factor
+        procedure :: solve => s_solve
+        procedure :: scaling => s_scaling
+        procedure :: constraint_count => s_count
+        procedure :: constraints => s_constraints
+        procedure :: constraint_jacobian => s_jacobian
+        procedure :: constraint_curvature => s_curvature
+    end type
+contains
+    subroutine s_evaluate(self, x, f, status, g)
+        class(saddle3_t), intent(inout) :: self
+        real(dp), intent(in) :: x(:)
+        real(dp), intent(out) :: f
+        integer, intent(out) :: status
+        real(dp), intent(out), optional :: g(:)
+        f = (x(1)**2 - 1)**2 + (x(2) - 1)**2 + x(3)**2
+        if (present(g)) g = [4*x(1)*(x(1)**2 - 1), 2*(x(2) - 1), 2*x(3)]
+        status = OPT_OK
+    end subroutine
+    subroutine s_hessian(self, x, status)
+        class(saddle3_t), intent(inout) :: self
+        real(dp), intent(in) :: x(:)
+        integer, intent(out) :: status
+        self%xlast = x
+        self%b = 0
+        self%b(1, 1) = 12*x(1)**2 - 4; self%b(2, 2) = 2; self%b(3, 3) = 2
+        self%d = 1
+        status = OPT_OK
+    end subroutine
+    subroutine s_curvature(self, mu, rho, status)
+        class(saddle3_t), intent(inout) :: self
+        real(dp), intent(in) :: mu(:), rho
+        integer, intent(out) :: status
+        call self%hessian(self%xlast, status)
+        self%b(3, 3) = self%b(3, 3) + rho
+    end subroutine
+    subroutine s_apply(self, v, bv)
+        class(saddle3_t), intent(inout) :: self
+        real(dp), intent(in) :: v(:)
+        real(dp), intent(out) :: bv(:)
+        bv = matmul(self%b, v)
+    end subroutine
+    subroutine s_factor(self, shift, positive, status)
+        class(saddle3_t), intent(inout) :: self
+        real(dp), intent(in) :: shift
+        logical, intent(out) :: positive
+        integer, intent(out) :: status
+        real(dp) :: k(3, 3)
+        type(fortnum_status_t) :: st
+        integer :: i
+        k = self%b
+        do i = 1, 3
+            k(i, i) = k(i, i) + shift*self%d(i)
+        end do
+        call self%chol%factorize(k, st)
+        positive = status_ok(st)
+        status = OPT_OK
+    end subroutine
+    subroutine s_solve(self, rhs, status)
+        class(saddle3_t), intent(inout) :: self
+        real(dp), intent(inout) :: rhs(:)
+        integer, intent(out) :: status
+        type(fortnum_status_t) :: st
+        call self%chol%solve_vector(rhs, st)
+        status = OPT_OK
+    end subroutine
+    subroutine s_scaling(self, d)
+        class(saddle3_t), intent(inout) :: self
+        real(dp), intent(out) :: d(:)
+        d = self%d
+    end subroutine
+    integer function s_count(self)
+        class(saddle3_t), intent(inout) :: self
+        s_count = 1
+    end function
+    subroutine s_constraints(self, x, c, status)
+        class(saddle3_t), intent(inout) :: self
+        real(dp), intent(in) :: x(:)
+        real(dp), intent(out) :: c(:)
+        integer, intent(out) :: status
+        c(1) = x(3); status = OPT_OK
+    end subroutine
+    subroutine s_jacobian(self, x, a, status)
+        class(saddle3_t), intent(inout) :: self
+        real(dp), intent(in) :: x(:)
+        real(dp), intent(out) :: a(:, :)
+        integer, intent(out) :: status
+        a(1, :) = [0.0_dp, 0.0_dp, 1.0_dp]; status = OPT_OK
+    end subroutine
+end module test_equality_saddle
+
 program test_equality_trust_region
     !! Trust-region SQP (fortopt_equality_trust_region) against known
     !! constrained minimisers: a linear constraint, Hock-Schittkowski 6, a
@@ -227,6 +334,7 @@ program test_equality_trust_region
     use fortopt_equality_trust_region, only: equality_trust_region, &
         equality_trust_region_options_t, equality_trust_region_result_t
     use test_equality_problems
+    use test_equality_saddle, only: saddle3_t
     implicit none
     integer :: failures
     failures = 0
@@ -239,6 +347,7 @@ program test_equality_trust_region
     call manifold_case(GAUGE, [1.5_dp, 0.2_dp], [sqrt(0.5_dp), sqrt(0.5_dp)], 'retracted: flat circle, angle fixed')
     call manifold_case(RAYLEIGH, [1.0_dp, 0.3_dp], rayleigh_min(), 'retracted: Rayleigh quotient')
     call indefinite_case()
+    call saddle_case()
     if (failures /= 0) then
         write (error_unit, '(i0,a)') failures, ' equality trust-region check(s) failed'
         error stop 1
@@ -273,6 +382,24 @@ contains
                    res%corrections == 0)) then
             failures = failures + 1
             write (error_unit, '(2a)') 'FAIL: ', label
+        end if
+    end subroutine
+
+    subroutine saddle_case()
+        ! the hard case of the tangential subproblem leaves the saddle (0, 1, 0)
+        type(saddle3_t) :: prob
+        type(equality_trust_region_options_t) :: opt
+        type(equality_trust_region_result_t) :: res
+        real(dp) :: x(3)
+        x = 0
+        opt%relative_tolerance = 1.0e-12_dp; opt%constraint_tolerance = 1.0e-12_dp
+        call equality_trust_region(prob, x, opt, res)
+        print '(a,i0,a,i0,a,3f10.6)', 'saddle on the null space: status ', res%status, &
+            ', iterations ', res%iterations, ', x ', x
+        if (.not. (res%status == TR_CONVERGED .and. abs(abs(x(1)) - 1) <= 1.0e-10_dp .and. &
+                   abs(x(2) - 1) <= 1.0e-10_dp .and. abs(x(3)) <= 1.0e-12_dp)) then
+            failures = failures + 1
+            write (error_unit, '(a)') 'FAIL: saddle on the null space, minimum (+-1, 1, 0)'
         end if
     end subroutine
 
