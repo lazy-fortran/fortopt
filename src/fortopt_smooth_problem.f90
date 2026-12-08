@@ -15,6 +15,14 @@ module fortopt_smooth_problem
     !! - factor(shift) and solve(rhs), optional: factor B + shift D, report
     !!   whether it is positive definite, and solve with that factor. The
     !!   defaults report OPT_NOT_PROVIDED.
+    !! - rebase(x, changed), optional: at an accepted point, after accepted,
+    !!   the problem may replace f by another smooth function with the same
+    !!   value at x, for a discretisation that follows the iterate (a
+    !!   reference surface or grid frozen between rebases). changed asks the
+    !!   optimizer to evaluate f and grad f at x anew, so that the model and
+    !!   the convergence test use the exact gradient of the new function. If
+    !!   only finitely many rebases occur, the convergence theory of the
+    !!   method holds for the function after the last one.
     !!
     !! evaluate must leave the model and the factor of the last hessian and
     !! factor calls intact, since a rejected trial is followed by another
@@ -40,6 +48,7 @@ module fortopt_smooth_problem
         procedure :: solve => no_solve
         procedure :: scaling => unit_scaling
         procedure :: accepted => nothing_accepted
+        procedure :: rebase => no_rebase
     end type smooth_problem_t
 
     abstract interface
@@ -101,4 +110,13 @@ contains
         class(smooth_problem_t), intent(inout) :: self
         real(dp), intent(in) :: x(:)
     end subroutine nothing_accepted
+
+    subroutine no_rebase(self, x, changed)
+        !! called with every accepted point after accepted; changed reports
+        !! that f was replaced (see the module documentation)
+        class(smooth_problem_t), intent(inout) :: self
+        real(dp), intent(in) :: x(:)
+        logical, intent(out) :: changed
+        changed = .false.
+    end subroutine no_rebase
 end module fortopt_smooth_problem

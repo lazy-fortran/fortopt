@@ -76,6 +76,8 @@ module fortopt_trust_region
         integer :: iterations = 0, evaluations = 0, gradients = 0, hessians = 0
         integer :: factorizations = 0, cg_iterations = 0
         integer :: rejected = 0, hard_cases = 0
+        !> accepted points at which the problem replaced f (rebase)
+        integer :: rebases = 0
         real(dp) :: f = huge(1.0_dp), gradient_norm = huge(1.0_dp)
         real(dp) :: initial_gradient_norm = huge(1.0_dp), radius = 0.0_dp
     end type trust_region_result_t
@@ -91,7 +93,7 @@ contains
         type(trust_region_result_t), intent(out) :: result
         real(dp), allocatable :: g(:), gt(:), p(:), xt(:), d(:)
         real(dp) :: f, ft, target, radius, pred, ared, rho, pnorm, pd
-        logical :: boundary, model, positive, hard, have_m, have_gt
+        logical :: boundary, model, positive, hard, have_m, have_gt, changed
         integer :: n, st, it, nfac, ncg, info
 
         if (.not. (options%eta >= 0.0_dp .and. options%eta < 0.25_dp .and. &
@@ -225,6 +227,18 @@ contains
                 x = xt; f = ft; g = gt
                 model = .false.
                 call problem%accepted(x)
+                call problem%rebase(x, changed)
+                if (changed) then
+                    result%rebases = result%rebases + 1
+                    call problem%evaluate(x, f, st, g)
+                    result%evaluations = result%evaluations + 1
+                    result%gradients = result%gradients + 1
+                    if (st /= OPT_OK .or. .not. ieee_is_finite(f) .or. &
+                        .not. all(ieee_is_finite(g))) then
+                        result%status = TR_EVALUATION_FAILED
+                        return
+                    end if
+                end if
             else
                 result%rejected = result%rejected + 1
                 ! the radius in the D norm along the rejected step
