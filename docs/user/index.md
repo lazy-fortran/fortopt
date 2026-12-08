@@ -1,6 +1,7 @@
 ---
 title: User guide
-ordered_subpage: licensing.md
+ordered_subpage: local-methods.md
+                 licensing.md
 ---
 
 ## Installation
@@ -36,8 +37,11 @@ supplies kinds, status codes and dense linear algebra.
 | RMSprop | `fortopt_rmsprop` | `rmsprop_t` |
 | SGD | `fortopt_sgd` | `sgd_t` |
 | L-BFGS-B | `fortopt_lbfgsb` | `lbfgsb_t` |
+| [Dense BFGS](local-methods.html) | `fortopt_bfgs` | `bfgs_minimize` |
+| [Stationary-point refinement](local-methods.html) | `fortopt_stationary` | `stationary_refine` |
 | Levenberg-Marquardt, Gauss-Newton | `fortopt_least_squares` | `levenberg_marquardt_t`, `gauss_newton_t` |
 | Trust-region Newton-Krylov | `fortopt_newton_krylov` | `newton_krylov_t` |
+| [Newton-MR](local-methods.html) | `fortopt_newton_mr` | `newton_mr_problem_t` |
 | Objective and convergence interfaces | `fortopt_objective` | `objective_t` |
 
 Every call with a `status` argument returns a `fortnum_status_t`.
