@@ -1,0 +1,211 @@
+module test_equality_problems
+    use, intrinsic :: iso_fortran_env, only: dp => real64
+    use fortnum_status, only: fortnum_status_t, status_ok
+    use fortnum_cholesky, only: cholesky_factorization_t
+    use fortopt_smooth_problem, only: OPT_OK
+    use fortopt_constrained_problem, only: constrained_problem_t
+    implicit none
+
+    !> two unknowns, one constraint, dense Hessian of the Lagrangian
+    type, extends(constrained_problem_t) :: small_t
+        integer :: kind = 0
+        real(dp) :: b(2, 2) = 0, d(2) = 1
+        type(cholesky_factorization_t) :: chol
+    contains
+        procedure :: evaluate => small_evaluate
+        procedure :: hessian => small_hessian
+        procedure :: apply => small_apply
+        procedure :: factor => small_factor
+        procedure :: solve => small_solve
+        procedure :: scaling => small_scaling
+        procedure :: constraint_count => small_count
+        procedure :: constraints => small_constraints
+        procedure :: constraint_jacobian => small_jacobian
+        procedure :: constraint_curvature => small_curvature
+    end type
+
+    integer, parameter :: LINEAR = 1, HS6 = 2, CIRCLE = 3, GAUGE = 4
+
+contains
+
+    subroutine small_evaluate(self, x, f, status, g)
+        class(small_t), intent(inout) :: self
+        real(dp), intent(in) :: x(:)
+        real(dp), intent(out) :: f
+        integer, intent(out) :: status
+        real(dp), intent(out), optional :: g(:)
+        real(dp) :: q
+        select case (self%kind)
+        case (LINEAR)
+            f = x(1)**2 + x(2)**2
+            if (present(g)) g = 2*x
+        case (HS6)
+            f = (1 - x(1))**2
+            if (present(g)) g = [-2*(1 - x(1)), 0.0_dp]
+        case (CIRCLE)
+            f = x(1) + x(2)
+            if (present(g)) g = [1.0_dp, 1.0_dp]
+        case (GAUGE)
+            q = x(1)**2 + x(2)**2 - 1
+            f = q**2
+            if (present(g)) g = 4*q*x
+        end select
+        status = OPT_OK
+    end subroutine
+
+    subroutine small_hessian(self, x, status)
+        class(small_t), intent(inout) :: self
+        real(dp), intent(in) :: x(:)
+        integer, intent(out) :: status
+        real(dp) :: q
+        select case (self%kind)
+        case (LINEAR)
+            self%b = reshape([2.0_dp, 0.0_dp, 0.0_dp, 2.0_dp], [2, 2])
+        case (HS6)
+            self%b = reshape([2.0_dp, 0.0_dp, 0.0_dp, 0.0_dp], [2, 2])
+        case (CIRCLE)
+            self%b = 0
+        case (GAUGE)
+            q = x(1)**2 + x(2)**2 - 1
+            self%b(1, 1) = 4*q + 8*x(1)**2; self%b(2, 2) = 4*q + 8*x(2)**2
+            self%b(1, 2) = 8*x(1)*x(2); self%b(2, 1) = self%b(1, 2)
+        end select
+        self%d = max(abs([self%b(1, 1), self%b(2, 2)]), 1.0_dp)
+        status = OPT_OK
+    end subroutine
+
+    subroutine small_curvature(self, mu, status)
+        class(small_t), intent(inout) :: self
+        real(dp), intent(in) :: mu(:)
+        integer, intent(out) :: status
+        select case (self%kind)
+        case (HS6)
+            self%b(1, 1) = self%b(1, 1) - 20*mu(1)
+        case (CIRCLE)
+            self%b(1, 1) = self%b(1, 1) + 2*mu(1); self%b(2, 2) = self%b(2, 2) + 2*mu(1)
+        end select
+        status = OPT_OK
+    end subroutine
+
+    subroutine small_apply(self, v, bv)
+        class(small_t), intent(inout) :: self
+        real(dp), intent(in) :: v(:)
+        real(dp), intent(out) :: bv(:)
+        bv = matmul(self%b, v)
+    end subroutine
+
+    subroutine small_factor(self, shift, positive, status)
+        class(small_t), intent(inout) :: self
+        real(dp), intent(in) :: shift
+        logical, intent(out) :: positive
+        integer, intent(out) :: status
+        real(dp) :: k(2, 2)
+        type(fortnum_status_t) :: st
+        k = self%b
+        k(1, 1) = k(1, 1) + shift*self%d(1); k(2, 2) = k(2, 2) + shift*self%d(2)
+        call self%chol%factorize(k, st)
+        positive = status_ok(st)
+        status = OPT_OK
+    end subroutine
+
+    subroutine small_solve(self, rhs, status)
+        class(small_t), intent(inout) :: self
+        real(dp), intent(inout) :: rhs(:)
+        integer, intent(out) :: status
+        type(fortnum_status_t) :: st
+        call self%chol%solve_vector(rhs, st)
+        status = OPT_OK
+    end subroutine
+
+    subroutine small_scaling(self, d)
+        class(small_t), intent(inout) :: self
+        real(dp), intent(out) :: d(:)
+        d = self%d
+    end subroutine
+
+    integer function small_count(self)
+        class(small_t), intent(inout) :: self
+        small_count = 1
+    end function
+
+    subroutine small_constraints(self, x, c, status)
+        class(small_t), intent(inout) :: self
+        real(dp), intent(in) :: x(:)
+        real(dp), intent(out) :: c(:)
+        integer, intent(out) :: status
+        select case (self%kind)
+        case (LINEAR)
+            c(1) = x(1) + x(2) - 1
+        case (HS6)
+            c(1) = 10*(x(2) - x(1)**2)
+        case (CIRCLE)
+            c(1) = x(1)**2 + x(2)**2 - 2
+        case (GAUGE)
+            c(1) = x(2) - x(1)
+        end select
+        status = OPT_OK
+    end subroutine
+
+    subroutine small_jacobian(self, x, a, status)
+        class(small_t), intent(inout) :: self
+        real(dp), intent(in) :: x(:)
+        real(dp), intent(out) :: a(:, :)
+        integer, intent(out) :: status
+        select case (self%kind)
+        case (LINEAR)
+            a(1, :) = [1.0_dp, 1.0_dp]
+        case (HS6)
+            a(1, :) = [-20*x(1), 10.0_dp]
+        case (CIRCLE)
+            a(1, :) = 2*x
+        case (GAUGE)
+            a(1, :) = [-1.0_dp, 1.0_dp]
+        end select
+        status = OPT_OK
+    end subroutine
+end module test_equality_problems
+
+program test_equality_trust_region
+    !! Trust-region SQP (fortopt_equality_trust_region) against known
+    !! constrained minimisers: a linear constraint, Hock-Schittkowski 6, a
+    !! linear objective on a circle (all curvature from the constraint),
+    !! and an objective flat along a circle whose angle the constraint fixes
+    !! (the gauge of a relabelling symmetry).
+    use, intrinsic :: iso_fortran_env, only: dp => real64, error_unit
+    use fortopt_trust_region, only: TR_CONVERGED
+    use fortopt_equality_trust_region, only: equality_trust_region, &
+        equality_trust_region_options_t, equality_trust_region_result_t
+    use test_equality_problems
+    implicit none
+    integer :: failures
+    failures = 0
+    call case(LINEAR, [3.0_dp, -1.0_dp], [0.5_dp, 0.5_dp], 'linear constraint')
+    call case(HS6, [-1.2_dp, 1.0_dp], [1.0_dp, 1.0_dp], 'Hock-Schittkowski 6')
+    call case(CIRCLE, [1.0_dp, -0.5_dp], [-1.0_dp, -1.0_dp], 'linear objective on a circle')
+    call case(GAUGE, [1.5_dp, 0.2_dp], [sqrt(0.5_dp), sqrt(0.5_dp)], 'flat circle, angle fixed')
+    if (failures /= 0) then
+        write (error_unit, '(i0,a)') failures, ' equality trust-region check(s) failed'
+        error stop 1
+    end if
+    write (*, '(a)') 'PASS'
+contains
+    subroutine case(kind, x0, exact, label)
+        integer, intent(in) :: kind
+        real(dp), intent(in) :: x0(2), exact(2)
+        character(*), intent(in) :: label
+        type(small_t) :: prob
+        type(equality_trust_region_options_t) :: opt
+        type(equality_trust_region_result_t) :: res
+        real(dp) :: x(2)
+        prob%kind = kind
+        x = x0
+        opt%relative_tolerance = 1.0e-12_dp; opt%constraint_tolerance = 1.0e-12_dp
+        call equality_trust_region(prob, x, opt, res)
+        print '(a,a,i0,a,i0,a,i0,a,es9.2)', label, ': status ', res%status, ', iterations ', &
+            res%iterations, ', corrections ', res%corrections, ', |x - x*| ', norm2(x - exact)
+        if (.not. (res%status == TR_CONVERGED .and. norm2(x - exact) <= 1.0e-8_dp)) then
+            failures = failures + 1
+            write (error_unit, '(2a)') 'FAIL: ', label
+        end if
+    end subroutine
+end program test_equality_trust_region
