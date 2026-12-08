@@ -11,8 +11,9 @@ Levenberg-Marquardt, Gauss-Newton, a trust-region Newton–Krylov method and
 Newton-MR are implemented.
 Least-squares models
 provide residual value, JVP, and VJP callbacks; the dense normal system is
-solved through `fortnum`. Newton–Krylov consumes an objective HVP callback and
-uses truncated conjugate gradients.
+solved through `fortnum`. Trust-region Newton needs the Hessian action and,
+for its exact subproblem, the application's factorization; without one it
+uses Steihaug truncated conjugate gradients.
 
 ## Installation
 
