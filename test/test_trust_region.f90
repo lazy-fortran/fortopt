@@ -208,7 +208,7 @@ program test_trust_region
     !! trial leaves.
     use, intrinsic :: iso_fortran_env, only: dp => real64, error_unit
     use fortopt_trust_region, only: trust_region_newton, trust_region_options_t, &
-        trust_region_result_t, TR_CONVERGED, TR_SUBPROBLEM_CG
+        trust_region_result_t, TR_CONVERGED, TR_SUBPROBLEM_CG, TR_INVALID_OPTIONS
     use test_trust_region_problems
     implicit none
     integer :: failures
@@ -221,6 +221,7 @@ program test_trust_region
     call saddle_case()
     call saddle_cg_case()
     call barrier_case()
+    call options_case()
     if (failures /= 0) then
         write (error_unit, '(i0,a)') failures, ' trust-region check(s) failed'
         error stop 1
@@ -378,6 +379,22 @@ contains
             res%iterations
         call check(res%status == TR_CONVERGED .and. abs(x(1)) <= 1.0e-8_dp .and. &
             abs(abs(x(2)) - 1) <= 1.0e-8_dp, 'saddle CG: reaches a minimum, not (0, 0)')
+    end subroutine
+
+    subroutine options_case()
+        ! eta >= 1/4 or kappa >= 3 lie outside the convergence proof: refused
+        ! before the first evaluation
+        type(barrier_t) :: b
+        type(trust_region_options_t) :: opt
+        type(trust_region_result_t) :: res
+        real(dp) :: x(1)
+        x = 3.0_dp
+        opt%eta = 0.25_dp
+        call trust_region_newton(b, x, opt, res)
+        call check(res%status == TR_INVALID_OPTIONS .and. res%evaluations == 0, 'options: eta')
+        opt%eta = 1.0e-4_dp; opt%kappa = 3.0_dp
+        call trust_region_newton(b, x, opt, res)
+        call check(res%status == TR_INVALID_OPTIONS .and. res%evaluations == 0, 'options: kappa')
     end subroutine
 
     subroutine barrier_case()
