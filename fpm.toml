@@ -7,7 +7,7 @@ license = "MIT"
 copyright = "Copyright 2026 lazy-fortran"
 
 [dependencies]
-fortnum = { path = "../fortnum" }
+fortnum = { git = "https://github.com/lazy-fortran/fortnum.git", rev = "3872e2cf9053869bfe50d87a0485555f491dba36" }
 
 [build]
 auto-tests = true
@@ -15,3 +15,27 @@ auto-tests = true
 [fortran]
 implicit-typing = false
 source-form = "free"
+
+[extra.fdoc]
+project = "fortopt"
+summary = "Optimization algorithms for Fortran"
+project_github = "https://github.com/lazy-fortran/fortopt"
+license = "MIT"
+src_dir = ["./src"]
+output_dir = "./build/doc"
+page_dir = "./docs"
+front_page = '''
+fortopt contains optimizers for modern Fortran: Adam, AdamW, Adagrad, RMSprop,
+SGD, bound-constrained L-BFGS-B, Levenberg-Marquardt, Gauss-Newton and a
+trust-region Newton-Krylov method.
+
+- [User guide](|url|/page/user/index.html): installation, licensing
+- [Developer guide](|url|/page/developer/index.html): build, tests
+- [API reference](|url|/lists/modules.html): modules and procedures
+'''
+md_base_dir = "."
+display = ["public"]
+source = false
+graph = false
+search = true
+md_extensions = ["markdown.extensions.toc"]

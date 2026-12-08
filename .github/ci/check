@@ -1,0 +1,24 @@
+#!/bin/sh
+# Merge-queue check. The fpm build: the tests the landed change affects, fo
+# test --since its base (a changed source selects its users, a moved
+# dependency pin those of what changed between the pins, a changed build
+# description the whole suite). The CMake build, which consumers fetch: the
+# whole suite through CTest. Build trees stay under build/, which the runner
+# keeps between checks.
+set -eu
+jobs=${CHECK_JOBS:-4}
+FC=${FC:-gfortran}
+export FC
+candidate=$(git rev-parse HEAD)
+base=$(git merge-base HEAD origin/main 2>/dev/null || git rev-parse HEAD~1)
+if [ "$base" = "$candidate" ]; then
+    base=$(git rev-parse HEAD~1)
+fi
+
+fo build
+fo test --since "$base"
+
+cmake -S . -B build/ci-cmake -G Ninja -DCMAKE_BUILD_TYPE=Debug \
+    -DFORTOPT_BUILD_TESTING=ON
+cmake --build build/ci-cmake -j "$jobs"
+ctest --test-dir build/ci-cmake -j "$jobs" --output-on-failure --no-tests=error
