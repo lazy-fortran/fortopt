@@ -1,5 +1,7 @@
 # fortopt
 
+**Documentation: <https://lazy-fortran.github.io/fortopt/>**
+
 `fortopt` contains differentiable optimization algorithms for modern Fortran.
 It is a separate dependency of `fortml`, so model code can depend on stable
 optimizer interfaces without moving optimization state into numerical kernels.
@@ -10,3 +12,20 @@ Least-squares models
 provide residual value, JVP, and VJP callbacks; the dense normal system is
 solved through `fortnum`. Newton–Krylov consumes an objective HVP callback and
 uses truncated conjugate gradients.
+
+## Installation
+
+```toml
+[dependencies]
+fortopt = { git = "https://github.com/lazy-fortran/fortopt.git" }
+```
+
+CMake consumers use `FetchContent_MakeAvailable(fortopt)` and link
+`fortopt::fortopt` ([user guide](https://lazy-fortran.github.io/fortopt/page/user/index.html)).
+
+## Licence
+
+fortopt is MIT licensed ([LICENSE](LICENSE)) and links no third-party code.
+The rules for optional external solver backends are in
+[licensing](https://lazy-fortran.github.io/fortopt/page/user/licensing.html).
+Changes follow [CONTRIBUTING.md](CONTRIBUTING.md).
