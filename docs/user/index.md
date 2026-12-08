@@ -1,0 +1,43 @@
+---
+title: User guide
+ordered_subpage: licensing.md
+---
+
+## Installation
+
+With [fpm](https://fpm.fortran-lang.org), add fortopt to `fpm.toml`:
+
+```toml
+[dependencies]
+fortopt = { git = "https://github.com/lazy-fortran/fortopt.git" }
+```
+
+With CMake:
+
+```cmake
+include(FetchContent)
+FetchContent_Declare(fortopt
+  GIT_REPOSITORY https://github.com/lazy-fortran/fortopt.git
+  GIT_TAG main)
+FetchContent_MakeAvailable(fortopt)
+target_link_libraries(my_app PRIVATE fortopt::fortopt)
+```
+
+Both builds fetch [fortnum](https://github.com/lazy-fortran/fortnum), which
+supplies kinds, status codes and dense linear algebra.
+
+## Modules
+
+| Method | Module | Type |
+| --- | --- | --- |
+| Adam | `fortopt_adam` | `adam_t` |
+| AdamW | `fortopt_adamw` | `adamw_t` |
+| Adagrad | `fortopt_adagrad` | `adagrad_t` |
+| RMSprop | `fortopt_rmsprop` | `rmsprop_t` |
+| SGD | `fortopt_sgd` | `sgd_t` |
+| L-BFGS-B | `fortopt_lbfgsb` | `lbfgsb_t` |
+| Levenberg-Marquardt, Gauss-Newton | `fortopt_least_squares` | `levenberg_marquardt_t`, `gauss_newton_t` |
+| Trust-region Newton-Krylov | `fortopt_newton_krylov` | `newton_krylov_t` |
+| Objective and convergence interfaces | `fortopt_objective` | `objective_t` |
+
+Every call with a `status` argument returns a `fortnum_status_t`.
