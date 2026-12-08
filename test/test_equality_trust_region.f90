@@ -32,6 +32,17 @@ module test_equality_problems
         procedure :: retract => small_retract
     end type
 
+    !> a problem plus eps |x - r|^2 + c, the reference r moved to the
+    !> iterate at every accepted point further than delta from it, c keeping
+    !> the value there
+    type, extends(small_t) :: moving_t
+        real(dp) :: eps = 1, delta = 1.0e-3_dp, c = 0, r(2) = 0
+    contains
+        procedure :: evaluate => moving_evaluate
+        procedure :: hessian => moving_hessian
+        procedure :: rebase => moving_rebase
+    end type
+
 contains
 
     subroutine small_evaluate(self, x, f, status, g)
@@ -213,6 +224,35 @@ contains
             return
         end select
         status = OPT_OK
+    end subroutine
+
+    subroutine moving_evaluate(self, x, f, status, g)
+        class(moving_t), intent(inout) :: self
+        real(dp), intent(in) :: x(:)
+        real(dp), intent(out) :: f
+        integer, intent(out) :: status
+        real(dp), intent(out), optional :: g(:)
+        call small_evaluate(self, x, f, status, g)
+        f = f + self%eps*sum((x - self%r)**2) + self%c
+        if (present(g)) g = g + 2*self%eps*(x - self%r)
+    end subroutine
+
+    subroutine moving_hessian(self, x, status)
+        class(moving_t), intent(inout) :: self
+        real(dp), intent(in) :: x(:)
+        integer, intent(out) :: status
+        call small_hessian(self, x, status)
+        self%b(1, 1) = self%b(1, 1) + 2*self%eps; self%b(2, 2) = self%b(2, 2) + 2*self%eps
+    end subroutine
+
+    subroutine moving_rebase(self, x, changed)
+        class(moving_t), intent(inout) :: self
+        real(dp), intent(in) :: x(:)
+        logical, intent(out) :: changed
+        changed = norm2(x - self%r) > self%delta
+        if (.not. changed) return
+        self%c = self%c + self%eps*sum((x - self%r)**2)
+        self%r = x
     end subroutine
 end module test_equality_problems
 
@@ -440,7 +480,8 @@ program test_equality_trust_region
     !! constrained minimisers: a linear constraint, Hock-Schittkowski 6, a
     !! linear objective on a circle (all curvature from the constraint),
     !! and an objective flat along a circle whose angle the constraint fixes
-    !! (the gauge of a relabelling symmetry).
+    !! (the gauge of a relabelling symmetry), and a reference that follows
+    !! the iterate (rebase).
     use, intrinsic :: iso_fortran_env, only: dp => real64, error_unit
     use fortopt_trust_region, only: TR_CONVERGED
     use fortopt_equality_trust_region, only: equality_trust_region, &
@@ -462,6 +503,7 @@ program test_equality_trust_region
     call indefinite_case()
     call saddle_case()
     call null_space_shift_case()
+    call moving_case()
     if (failures /= 0) then
         write (error_unit, '(i0,a)') failures, ' equality trust-region check(s) failed'
         error stop 1
@@ -545,6 +587,35 @@ contains
         if (.not. (res%rejected == 0 .and. norm2(x - w) <= 1.0e-8_dp)) then
             failures = failures + 1
             write (error_unit, '(a)') 'FAIL: step to the subproblem minimiser on the null space'
+        end if
+    end subroutine
+
+    subroutine moving_case()
+        ! |x|^2 on x1 + x2 = 1 with a reference that follows the iterate: the
+        ! first SQP step minimises the first function, whose gradient there
+        ! is normal to the constraint, while the gradient after the rebase is
+        ! not. The last function is stationary, and on the null space its
+        ! curvature 2 + 2 eps puts x within eps delta of (1/2, 1/2)
+        type(moving_t) :: prob
+        type(equality_trust_region_options_t) :: opt
+        type(equality_trust_region_result_t) :: res
+        real(dp) :: x(2), f, g(2), t(2)
+        integer :: st
+        prob%kind = LINEAR
+        x = [3.0_dp, -1.0_dp]; prob%r = x
+        opt%relative_tolerance = 0; opt%gradient_tolerance = 1.0e-12_dp
+        opt%constraint_tolerance = 1.0e-12_dp
+        call equality_trust_region(prob, x, opt, res)
+        call prob%evaluate(x, f, st, g)
+        t = [1.0_dp, -1.0_dp]/sqrt(2.0_dp)
+        print '(a,i0,a,i0,a,es9.2,a,es9.2)', 'moving reference: rebases ', res%rebases, &
+            ', iterations ', res%iterations, ', tangential gradient ', abs(dot_product(g, t)), &
+            ', |x - x*| ', norm2(x - 0.5_dp)
+        if (.not. (res%status == TR_CONVERGED .and. res%rebases >= 2 .and. &
+                   abs(dot_product(g, t)) <= 1.0e-12_dp .and. abs(res%f - f) <= 1.0e-14_dp*abs(f) .and. &
+                   norm2(x - 0.5_dp) <= prob%eps*prob%delta + 1.0e-12_dp)) then
+            failures = failures + 1
+            write (error_unit, '(a)') 'FAIL: moving reference, stationary for the last function'
         end if
     end subroutine
 

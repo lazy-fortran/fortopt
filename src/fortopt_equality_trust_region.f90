@@ -53,6 +53,8 @@ module fortopt_equality_trust_region
         integer :: status = TR_MAX_ITERATIONS
         integer :: iterations = 0, evaluations = 0, gradients = 0, hessians = 0
         integer :: factorizations = 0, rejected = 0, corrections = 0
+        !> accepted points at which the problem replaced f (rebase)
+        integer :: rebases = 0
         real(dp) :: f = huge(1.0_dp), gradient_norm = huge(1.0_dp)
         real(dp) :: constraint_norm = huge(1.0_dp), penalty = 0.0_dp, radius = 0.0_dp
         real(dp), allocatable :: multipliers(:)
@@ -70,7 +72,7 @@ contains
         real(dp), allocatable :: g(:), gt(:), c(:), ct(:), a(:, :), at(:, :), d(:), mu(:)
         real(dp), allocatable :: v(:), w(:), p(:), xt(:), wp(:), r(:)
         real(dp) :: f, ft, target, radius, rt, nu, pred, ared, rho, q, dc, pd, vd, aug, aug0
-        logical :: model, boundary, manifold, positive
+        logical :: model, boundary, manifold, positive, changed
         integer :: n, m, st, it, nfac, info, k
 
         if (.not. (options%eta >= 0.0_dp .and. options%eta < 0.25_dp .and. &
@@ -242,6 +244,17 @@ contains
                 x = xt; f = ft; g = gt; c = ct
                 model = .false.
                 call problem%accepted(x)
+                call problem%rebase(x, changed)
+                if (changed) then
+                    result%rebases = result%rebases + 1
+                    call problem%evaluate(x, f, st, g)
+                    result%evaluations = result%evaluations + 1
+                    result%gradients = result%gradients + 1
+                    if (st /= OPT_OK .or. .not. ieee_is_finite(f)) then
+                        result%status = TR_EVALUATION_FAILED
+                        return
+                    end if
+                end if
             else
                 result%rejected = result%rejected + 1
                 if (radius <= 10*epsilon(1.0_dp)*max(dnorm(x, d), tiny(1.0_dp))) then
