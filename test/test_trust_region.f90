@@ -44,7 +44,57 @@ module test_trust_region_problems
         procedure :: dense_hessian => barrier_hessian
     end type
 
+    !> f = (x - a).A (x - a)/2 + eps |x - r|^2 + c, A = diag(1, 4): the
+    !> reference r moves to the iterate at every accepted point further than
+    !> delta from it, and c keeps the value there. The gradient there changes
+    !> by 2 eps (r_old - x), so a model on the old gradient is stale.
+    type, extends(dense_problem_t) :: moving_t
+        real(dp) :: eps = 1, delta = 1.0e-3_dp, c = 0, a(2) = [1.0_dp, 2.0_dp]
+        real(dp) :: r(2) = 0, xr(2) = 0
+        !> a gradient owed at the last rebase point; a model built without it
+        logical :: owed = .false., stale = .false.
+    contains
+        procedure :: evaluate => moving_evaluate
+        procedure :: dense_hessian => moving_hessian
+        procedure :: rebase => moving_rebase
+    end type
+
 contains
+
+    subroutine moving_evaluate(self, x, f, status, g)
+        class(moving_t), intent(inout) :: self
+        real(dp), intent(in) :: x(:)
+        real(dp), intent(out) :: f
+        integer, intent(out) :: status
+        real(dp), intent(out), optional :: g(:)
+        real(dp), parameter :: w(2) = [1.0_dp, 4.0_dp]
+        f = 0.5_dp*sum(w*(x - self%a)**2) + self%eps*sum((x - self%r)**2) + self%c
+        if (present(g)) then
+            g = w*(x - self%a) + 2*self%eps*(x - self%r)
+            if (all(x == self%xr)) self%owed = .false.
+        end if
+        status = OPT_OK
+    end subroutine
+
+    subroutine moving_hessian(self, x, b, status)
+        class(moving_t), intent(inout) :: self
+        real(dp), intent(in) :: x(:)
+        real(dp), intent(out) :: b(:, :)
+        integer, intent(out) :: status
+        b = reshape([1 + 2*self%eps, 0.0_dp, 0.0_dp, 4 + 2*self%eps], [2, 2])
+        if (self%owed) self%stale = .true.
+        status = OPT_OK
+    end subroutine
+
+    subroutine moving_rebase(self, x, changed)
+        class(moving_t), intent(inout) :: self
+        real(dp), intent(in) :: x(:)
+        logical, intent(out) :: changed
+        changed = norm2(x - self%r) > self%delta
+        if (.not. changed) return
+        self%c = self%c + self%eps*sum((x - self%r)**2)
+        self%r = x; self%xr = x; self%owed = .true.
+    end subroutine
 
     function tridiagonal(n) result(a)
         integer, intent(in) :: n
@@ -205,7 +255,7 @@ program test_trust_region
     !! one Newton step on a quadratic, also badly scaled; extended Rosenbrock
     !! with monotone accepted values; escape from a saddle that the Newton
     !! step and the gradient both miss (hard case); a domain that the first
-    !! trial leaves.
+    !! trial leaves; a reference that follows the iterate (rebase).
     use, intrinsic :: iso_fortran_env, only: dp => real64, error_unit
     use fortopt_trust_region, only: trust_region_newton, trust_region_options_t, &
         trust_region_result_t, TR_CONVERGED, TR_SUBPROBLEM_CG, TR_INVALID_OPTIONS
@@ -221,6 +271,7 @@ program test_trust_region
     call saddle_case()
     call saddle_cg_case()
     call barrier_case()
+    call moving_case()
     call options_case()
     if (failures /= 0) then
         write (error_unit, '(i0,a)') failures, ' trust-region check(s) failed'
@@ -395,6 +446,32 @@ contains
         opt%eta = 1.0e-4_dp; opt%kappa = 3.0_dp
         call trust_region_newton(b, x, opt, res)
         call check(res%status == TR_INVALID_OPTIONS .and. res%evaluations == 0, 'options: kappa')
+    end subroutine
+
+    subroutine moving_case()
+        ! one Newton step minimises the first function, so the old gradient
+        ! at the first rebase point is zero while the new one is not. The
+        ! returned x minimises the last function, whose reference lies within
+        ! delta: |A (x - a)| = 2 eps |x - r| <= 2 eps delta
+        type(moving_t) :: m, probe
+        type(trust_region_options_t) :: opt
+        type(trust_region_result_t) :: res
+        real(dp) :: x(2), f, g(2)
+        integer :: st
+        x = [-3.0_dp, 5.0_dp]; m%r = x
+        opt%relative_tolerance = 0; opt%gradient_tolerance = 1.0e-12_dp
+        call trust_region_newton(m, x, opt, res)
+        probe = m
+        call probe%evaluate(x, f, st, g)
+        print '(a,i0,a,i0,a,es9.2,a,es9.2)', 'moving reference: rebases ', res%rebases, &
+            ', iterations ', res%iterations, ', |grad f| ', norm2(g), ', |x - a| ', norm2(x - m%a)
+        call check(res%status == TR_CONVERGED .and. res%rebases >= 2, &
+            'moving reference: converged after rebases')
+        call check(.not. m%stale, 'moving reference: every model on the new gradient')
+        call check(norm2(g) <= 1.0e-12_dp .and. abs(res%f - f) <= 1.0e-14_dp*abs(f), &
+            'moving reference: stationary for the last function')
+        call check(norm2([1.0_dp, 4.0_dp]*(x - m%a)) <= 2*m%eps*m%delta + 1.0e-12_dp, &
+            'moving reference: within the rebase distance of the minimiser')
     end subroutine
 
     subroutine barrier_case()
