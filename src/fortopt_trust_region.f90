@@ -41,6 +41,9 @@ module fortopt_trust_region
     integer, parameter, public :: TR_EVALUATION_FAILED = 4
     !> the subproblem needs a hook the problem does not provide
     integer, parameter, public :: TR_NOT_PROVIDED = 5
+    !> options outside the convergence theory (fortopt-proofs): 0 <= eta <
+    !> 1/4, 0 < kappa < 3, positive max_radius, nonnegative tolerances
+    integer, parameter, public :: TR_INVALID_OPTIONS = 6
 
     integer, parameter, public :: TR_SUBPROBLEM_EXACT = 0
     integer, parameter, public :: TR_SUBPROBLEM_CG = 1
@@ -91,6 +94,13 @@ contains
         logical :: boundary, model, positive, hard, have_m, have_gt
         integer :: n, st, it, nfac, ncg, info
 
+        if (.not. (options%eta >= 0.0_dp .and. options%eta < 0.25_dp .and. &
+                   options%kappa > 0.0_dp .and. options%kappa < 3.0_dp .and. &
+                   options%max_radius > 0.0_dp .and. options%gradient_tolerance >= 0.0_dp .and. &
+                   options%relative_tolerance >= 0.0_dp)) then
+            result%status = TR_INVALID_OPTIONS
+            return
+        end if
         n = size(x)
         allocate (g(n), gt(n), p(n), xt(n), d(n))
         call problem%evaluate(x, f, st, g)
