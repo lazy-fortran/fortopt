@@ -12,10 +12,16 @@ module test_trust_region_problems
         procedure :: dense_hessian => quadratic_hessian
     end type
 
-    !> extended Rosenbrock, sum of 100 (x_2i - x_2i-1^2)^2 + (1 - x_2i-1)^2
+    !> extended Rosenbrock, offset + sum of 100 (x_2i - x_2i-1^2)^2 + (1 - x_2i-1)^2
     type, extends(dense_problem_t) :: rosenbrock_t
+        real(dp) :: offset = 0.0_dp
         real(dp) :: last_accepted = huge(1.0_dp)
         logical :: monotone = .true.
+        integer :: gradients = 0, accepted_points = 0, band = 0, wasted = 0
+        real(dp), allocatable :: last_gradient(:)
+        logical :: pending = .false., pending_band = .false.
+        !> an accepted point without a gradient evaluated at it
+        logical :: gradient_elsewhere = .false.
     contains
         procedure :: evaluate => rosenbrock_evaluate
         procedure :: dense_hessian => rosenbrock_hessian
@@ -52,17 +58,18 @@ contains
         end do
     end function
 
-    subroutine quadratic_evaluate(self, x, f, g, status)
+    subroutine quadratic_evaluate(self, x, f, status, g)
         class(quadratic_t), intent(inout) :: self
         real(dp), intent(in) :: x(:)
-        real(dp), intent(out) :: f, g(:)
+        real(dp), intent(out) :: f
         integer, intent(out) :: status
+        real(dp), intent(out), optional :: g(:)
         real(dp) :: a(size(x), size(x))
         a = tridiagonal(size(x))
         do status = 1, size(x)
             a(:, status) = a(:, status)*self%scale(status)*self%scale
         end do
-        g = matmul(a, x) - self%rhs
+        if (present(g)) g = matmul(a, x) - self%rhs
         f = 0.5_dp*dot_product(x, matmul(a, x)) - dot_product(self%rhs, x)
         status = OPT_OK
     end subroutine
@@ -80,19 +87,37 @@ contains
         status = OPT_OK
     end subroutine
 
-    subroutine rosenbrock_evaluate(self, x, f, g, status)
+    subroutine rosenbrock_evaluate(self, x, f, status, g)
         class(rosenbrock_t), intent(inout) :: self
         real(dp), intent(in) :: x(:)
-        real(dp), intent(out) :: f, g(:)
+        real(dp), intent(out) :: f
         integer, intent(out) :: status
+        real(dp), intent(out), optional :: g(:)
         integer :: i
-        f = 0; g = 0
+        f = self%offset
         do i = 1, size(x), 2
             f = f + 100*(x(i + 1) - x(i)**2)**2 + (1 - x(i))**2
+        end do
+        status = OPT_OK
+        if (.not. present(g)) return
+        do i = 1, size(x), 2
             g(i) = -400*x(i)*(x(i + 1) - x(i)**2) - 2*(1 - x(i))
             g(i + 1) = 200*(x(i + 1) - x(i)**2)
         end do
-        status = OPT_OK
+        ! a gradient is owed to the start, to the point accepted next, and to
+        ! a trial whose change of f lies in the roundoff band; any other one
+        ! is wasted
+        self%gradients = self%gradients + 1
+        if (self%gradients == 1) then
+            self%last_accepted = f
+        else
+            if (self%pending .and. .not. self%pending_band) self%wasted = self%wasted + 1
+            self%pending = .true.
+            self%pending_band = abs(f - self%last_accepted) <= &
+                100*epsilon(1.0_dp)*max(abs(f), abs(self%last_accepted))
+            if (self%pending_band) self%band = self%band + 1
+        end if
+        self%last_gradient = x
     end subroutine
 
     subroutine rosenbrock_hessian(self, x, b, status)
@@ -113,20 +138,28 @@ contains
     subroutine rosenbrock_accepted(self, x)
         class(rosenbrock_t), intent(inout) :: self
         real(dp), intent(in) :: x(:)
-        real(dp) :: f, g(size(x))
-        integer :: st
-        call self%evaluate(x, f, g, st)
+        real(dp) :: f
+        integer :: i
+        f = self%offset
+        do i = 1, size(x), 2
+            f = f + 100*(x(i + 1) - x(i)**2)**2 + (1 - x(i))**2
+        end do
         if (f > self%last_accepted) self%monotone = .false.
         self%last_accepted = f
+        self%accepted_points = self%accepted_points + 1
+        if (.not. self%pending .or. any(x /= self%last_gradient)) &
+            self%gradient_elsewhere = .true.
+        self%pending = .false.
     end subroutine
 
-    subroutine saddle_evaluate(self, x, f, g, status)
+    subroutine saddle_evaluate(self, x, f, status, g)
         class(saddle_t), intent(inout) :: self
         real(dp), intent(in) :: x(:)
-        real(dp), intent(out) :: f, g(:)
+        real(dp), intent(out) :: f
         integer, intent(out) :: status
+        real(dp), intent(out), optional :: g(:)
         f = x(1)**2 + (x(2)**2 - 1)**2
-        g = [2*x(1), 4*x(2)*(x(2)**2 - 1)]
+        if (present(g)) g = [2*x(1), 4*x(2)*(x(2)**2 - 1)]
         status = OPT_OK
     end subroutine
 
@@ -139,18 +172,21 @@ contains
         status = OPT_OK
     end subroutine
 
-    subroutine barrier_evaluate(self, x, f, g, status)
+    subroutine barrier_evaluate(self, x, f, status, g)
         class(barrier_t), intent(inout) :: self
         real(dp), intent(in) :: x(:)
-        real(dp), intent(out) :: f, g(:)
+        real(dp), intent(out) :: f
         integer, intent(out) :: status
-        f = 0; g = 0
+        real(dp), intent(out), optional :: g(:)
+        f = 0
+        if (present(g)) g = 0
         status = OPT_DOMAIN
         if (x(1) <= 0) then
             self%outside = self%outside + 1
             return
         end if
-        f = x(1) - log(x(1)); g = 1 - 1/x(1)
+        f = x(1) - log(x(1))
+        if (present(g)) g = 1 - 1/x(1)
         status = OPT_OK
     end subroutine
 
@@ -172,7 +208,7 @@ program test_trust_region
     !! trial leaves.
     use, intrinsic :: iso_fortran_env, only: dp => real64, error_unit
     use fortopt_trust_region, only: trust_region_newton, trust_region_options_t, &
-        trust_region_result_t, TR_CONVERGED
+        trust_region_result_t, TR_CONVERGED, TR_SUBPROBLEM_CG
     use test_trust_region_problems
     implicit none
     integer :: failures
@@ -180,7 +216,10 @@ program test_trust_region
     call quadratic_case([1.0_dp, 1.0_dp, 1.0_dp, 1.0_dp, 1.0_dp], 'quadratic')
     call quadratic_case([1.0e-3_dp, 1.0e3_dp, 1.0_dp, 1.0e-3_dp, 1.0e3_dp], 'scaled quadratic')
     call rosenbrock_case()
+    call rosenbrock_offset_case()
+    call rosenbrock_cg_case()
     call saddle_case()
+    call saddle_cg_case()
     call barrier_case()
     if (failures /= 0) then
         write (error_unit, '(i0,a)') failures, ' trust-region check(s) failed'
@@ -253,6 +292,59 @@ contains
             'Rosenbrock: minimiser')
         call check(r%monotone, 'Rosenbrock: accepted values decrease')
         call check(res%iterations <= 60, 'Rosenbrock: at most 60 iterations')
+        call gradient_checks(r, res, 'Rosenbrock')
+    end subroutine
+
+    subroutine rosenbrock_offset_case()
+        ! f + 1e3: the last changes of f fall into its roundoff band, where
+        ! the trapezoidal rule needs the trial gradient
+        type(rosenbrock_t) :: r
+        type(trust_region_options_t) :: opt
+        type(trust_region_result_t) :: res
+        real(dp) :: x(10)
+        x(1::2) = -1.2_dp; x(2::2) = 1.0_dp
+        r%offset = 1.0e3_dp
+        opt%relative_tolerance = 1.0e-12_dp
+        call trust_region_newton(r, x, opt, res)
+        call check(res%status == TR_CONVERGED .and. norm2(x - 1) <= 1.0e-9_dp, &
+            'Rosenbrock + 1e3: minimiser')
+        call gradient_checks(r, res, 'Rosenbrock + 1e3')
+        call check(r%band >= 1, 'Rosenbrock + 1e3: roundoff band reached')
+    end subroutine
+
+    subroutine gradient_checks(r, res, label)
+        ! one gradient at the start and at every accepted point, and the
+        ! others only at trials in the roundoff band
+        type(rosenbrock_t), intent(inout) :: r
+        type(trust_region_result_t), intent(in) :: res
+        character(*), intent(in) :: label
+        print '(2a,i0,a,i0,a,i0,a,i0)', label, ' gradients: ', res%gradients, &
+            ' of ', res%evaluations, ' evaluations, accepted ', r%accepted_points, &
+            ', in the roundoff band ', r%band
+        if (r%pending .and. .not. r%pending_band) r%wasted = r%wasted + 1
+        call check(r%gradients == res%gradients .and. r%wasted == 0 .and. &
+            .not. r%gradient_elsewhere, label//': gradients only where owed')
+        call check(res%gradients <= 1 + r%accepted_points + r%band .and. &
+            res%gradients < res%evaluations, label//': trials without gradient')
+    end subroutine
+
+    subroutine rosenbrock_cg_case()
+        ! Steihaug CG preconditioned by the Cholesky factor of B + sigma D
+        type(rosenbrock_t) :: r
+        type(trust_region_options_t) :: opt
+        type(trust_region_result_t) :: res
+        real(dp) :: x(10)
+        x(1::2) = -1.2_dp; x(2::2) = 1.0_dp
+        opt%relative_tolerance = 1.0e-12_dp
+        opt%subproblem = TR_SUBPROBLEM_CG
+        call trust_region_newton(r, x, opt, res)
+        print '(a,i0,a,i0,a,i0,a,es9.2)', 'Rosenbrock n 10, CG: iterations ', res%iterations, &
+            ', CG iterations ', res%cg_iterations, ', factorizations ', res%factorizations, &
+            ', |x - 1| ', norm2(x - 1)
+        call check(res%status == TR_CONVERGED .and. norm2(x - 1) <= 1.0e-9_dp, &
+            'Rosenbrock CG: minimiser')
+        call check(r%monotone, 'Rosenbrock CG: accepted values decrease')
+        call check(res%factorizations >= res%hessians, 'Rosenbrock CG: preconditioned')
     end subroutine
 
     subroutine saddle_case()
@@ -268,6 +360,24 @@ contains
         call check(res%status == TR_CONVERGED .and. abs(x(1)) <= 1.0e-8_dp .and. &
             abs(abs(x(2)) - 1) <= 1.0e-8_dp, 'saddle: reaches a minimum, not (0, 0)')
         call check(res%hard_cases >= 1, 'saddle: hard case taken')
+    end subroutine
+
+    subroutine saddle_cg_case()
+        ! B = diag(2, -3.88) at the start, where CG meets negative curvature;
+        ! from (1, 0) itself the Krylov space misses y and CG ends on the
+        ! saddle, the hard case it does not treat
+        type(saddle_t) :: s
+        type(trust_region_options_t) :: opt
+        type(trust_region_result_t) :: res
+        real(dp) :: x(2)
+        x = [1.0_dp, 0.1_dp]
+        opt%relative_tolerance = 1.0e-12_dp
+        opt%subproblem = TR_SUBPROBLEM_CG
+        call trust_region_newton(s, x, opt, res)
+        print '(a,2f12.8,a,i0)', 'saddle start (1, 0.1), CG: x ', x, ', iterations ', &
+            res%iterations
+        call check(res%status == TR_CONVERGED .and. abs(x(1)) <= 1.0e-8_dp .and. &
+            abs(abs(x(2)) - 1) <= 1.0e-8_dp, 'saddle CG: reaches a minimum, not (0, 0)')
     end subroutine
 
     subroutine barrier_case()

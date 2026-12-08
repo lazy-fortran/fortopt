@@ -6,7 +6,7 @@ module fortopt_dense_problem
     use fortnum_kinds, only: dp
     use fortnum_status, only: fortnum_status_t, status_ok
     use fortnum_cholesky, only: cholesky_factorization_t
-    use fortopt_smooth_problem, only: smooth_problem_t, OPT_OK
+    use fortopt_smooth_problem, only: smooth_problem_t, OPT_OK, OPT_FAILED
     implicit none
     private
 
@@ -51,10 +51,11 @@ contains
         if (self%unit_scaling) self%d = 1.0_dp
     end subroutine dense_build
 
-    subroutine dense_factor(self, shift, positive)
+    subroutine dense_factor(self, shift, positive, status)
         class(dense_problem_t), intent(inout) :: self
         real(dp), intent(in) :: shift
         logical, intent(out) :: positive
+        integer, intent(out) :: status
         real(dp), allocatable :: a(:, :)
         type(fortnum_status_t) :: st
         integer :: i
@@ -64,13 +65,16 @@ contains
         end do
         call self%chol%factorize(a, st)
         positive = status_ok(st)
+        status = OPT_OK
     end subroutine dense_factor
 
-    subroutine dense_solve(self, rhs)
+    subroutine dense_solve(self, rhs, status)
         class(dense_problem_t), intent(inout) :: self
         real(dp), intent(inout) :: rhs(:)
+        integer, intent(out) :: status
         type(fortnum_status_t) :: st
         call self%chol%solve_vector(rhs, st)
+        status = merge(OPT_OK, OPT_FAILED, status_ok(st))
     end subroutine dense_solve
 
     subroutine dense_apply(self, v, bv)
