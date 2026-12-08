@@ -57,10 +57,11 @@ is part of the completion evidence.
   `fortnum_linalg`, and exposes separate LM and GN entry points. Independent
   linear-residual tests check both convergence and the JVP/VJP adjoint identity.
 - [x] Add trust-region and Newton-Krylov methods using HVPs from `fortad`.
-  `fortopt_newton_krylov` uses truncated conjugate gradients, negative-curvature
-  and trust-boundary exits, ratio-based radius updates, and an objective-facing
-  HVP callback. Its convex quadratic oracle checks convergence and trust-step
-  acceptance against a hand-derived Hessian-vector product.
+  `fortopt_trust_region` solves the subproblem of a `smooth_problem_t` either
+  nearly exactly (More-Sorensen, with the application's factorization) or by
+  Steihaug truncated conjugate gradients on the Hessian action, preconditioned
+  by that factorization where it exists. Quadratic, Rosenbrock, saddle and
+  domain cases check convergence, the hard case and negative-curvature exits.
 - [ ] Add deterministic, threaded CPU benchmarks and pinned external baselines.
 - [ ] Add `nvfortran`/CUDA builds, device correctness tests, and CPU/GPU plots.
 - [ ] Publish the repository and benchmark artifacts under the MIT license.

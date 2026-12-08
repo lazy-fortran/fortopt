@@ -2,16 +2,23 @@ module fortopt_smooth_problem
     !! A smooth objective f(x) with a model Hessian B for second-order methods.
     !!
     !! The application keeps its own storage and linear algebra: banded,
-    !! sparse, bordered or dense. The optimizer only calls
+    !! sparse, bordered, dense or matrix-free. The optimizer only calls
     !!
-    !! - evaluate(x): f(x) and grad f(x), or OPT_DOMAIN where f is undefined
-    !!   (a folded map, a negative density), which rejects the step;
-    !! - hessian(x): build B at an accepted point;
-    !! - factor(shift): factor B + shift D, reporting whether it is positive
-    !!   definite; solve and apply then act on that factor and on B.
+    !! - evaluate(x, f, status, g): f(x), and grad f(x) when g is present, or
+    !!   OPT_DOMAIN where f is undefined (a folded map, a negative density),
+    !!   which rejects the step. Trial points are evaluated without g; g is
+    !!   asked for at the start, at accepted points and where f alone cannot
+    !!   rank a step, so an application whose gradient is expensive may cache
+    !!   the last value evaluation;
+    !! - hessian(x): build B, or prepare its action, at an accepted point;
+    !! - apply(v, bv): bv = B v;
+    !! - factor(shift) and solve(rhs), optional: factor B + shift D, report
+    !!   whether it is positive definite, and solve with that factor. The
+    !!   defaults report OPT_NOT_PROVIDED.
     !!
-    !! evaluate must leave the model of the last hessian call intact, since
-    !! a rejected trial is followed by another subproblem with the same B.
+    !! evaluate must leave the model and the factor of the last hessian and
+    !! factor calls intact, since a rejected trial is followed by another
+    !! subproblem with the same B.
     use fortnum_kinds, only: dp
     implicit none
     private
@@ -21,25 +28,28 @@ module fortopt_smooth_problem
     integer, parameter, public :: OPT_DOMAIN = 1
     !> the evaluation itself failed
     integer, parameter, public :: OPT_FAILED = 2
+    !> the problem does not implement this optional hook
+    integer, parameter, public :: OPT_NOT_PROVIDED = 3
 
     type, abstract, public :: smooth_problem_t
     contains
         procedure(evaluate_proc), deferred :: evaluate
         procedure(hessian_proc), deferred :: hessian
-        procedure(factor_proc), deferred :: factor
-        procedure(solve_proc), deferred :: solve
         procedure(apply_proc), deferred :: apply
+        procedure :: factor => no_factor
+        procedure :: solve => no_solve
         procedure :: scaling => unit_scaling
         procedure :: accepted => nothing_accepted
     end type smooth_problem_t
 
     abstract interface
-        subroutine evaluate_proc(self, x, f, g, status)
+        subroutine evaluate_proc(self, x, f, status, g)
             import smooth_problem_t, dp
             class(smooth_problem_t), intent(inout) :: self
             real(dp), intent(in) :: x(:)
-            real(dp), intent(out) :: f, g(:)
+            real(dp), intent(out) :: f
             integer, intent(out) :: status
+            real(dp), intent(out), optional :: g(:)
         end subroutine evaluate_proc
 
         subroutine hessian_proc(self, x, status)
@@ -48,21 +58,6 @@ module fortopt_smooth_problem
             real(dp), intent(in) :: x(:)
             integer, intent(out) :: status
         end subroutine hessian_proc
-
-        subroutine factor_proc(self, shift, positive)
-            !! factor B + shift D; positive reports positive definiteness
-            import smooth_problem_t, dp
-            class(smooth_problem_t), intent(inout) :: self
-            real(dp), intent(in) :: shift
-            logical, intent(out) :: positive
-        end subroutine factor_proc
-
-        subroutine solve_proc(self, rhs)
-            !! rhs <- (B + shift D)^-1 rhs with the last positive factor
-            import smooth_problem_t, dp
-            class(smooth_problem_t), intent(inout) :: self
-            real(dp), intent(inout) :: rhs(:)
-        end subroutine solve_proc
 
         subroutine apply_proc(self, v, bv)
             !! bv <- B v
@@ -74,6 +69,24 @@ module fortopt_smooth_problem
     end interface
 
 contains
+
+    subroutine no_factor(self, shift, positive, status)
+        !! factor B + shift D; positive reports positive definiteness
+        class(smooth_problem_t), intent(inout) :: self
+        real(dp), intent(in) :: shift
+        logical, intent(out) :: positive
+        integer, intent(out) :: status
+        positive = .false.
+        status = OPT_NOT_PROVIDED
+    end subroutine no_factor
+
+    subroutine no_solve(self, rhs, status)
+        !! rhs <- (B + shift D)^-1 rhs with the last positive factor
+        class(smooth_problem_t), intent(inout) :: self
+        real(dp), intent(inout) :: rhs(:)
+        integer, intent(out) :: status
+        status = OPT_NOT_PROVIDED
+    end subroutine no_solve
 
     subroutine unit_scaling(self, d)
         !! positive diagonal D of the trust-region norm |p|_D = sqrt(p.D p),
