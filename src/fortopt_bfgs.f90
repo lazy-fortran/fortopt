@@ -37,7 +37,6 @@ contains
         integer :: n, iteration, trial, i, j
         logical :: accepted
 
-        result = bfgs_result_t()
         opt = bfgs_options_t()
         if (present(options)) opt = options
         call status_set(result%status, FORTNUM_DOMAIN_ERROR, 'Invalid BFGS input')
