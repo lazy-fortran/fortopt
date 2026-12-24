@@ -467,9 +467,11 @@ contains
     end subroutine tangential
 
     function normal_solve(a, d, b) result(x)
-        !! (A D^-1 A^T)^-1 b, with a ridge of 1e-14 of its largest diagonal
+        !! (A D^-1 A^T)^-1 b. The elimination takes a ridge of 1e-14 of the largest
+        !! diagonal for dependent rows, whose error in x is that times the
+        !! condition number. One refinement step removes it.
         real(dp), intent(in) :: a(:, :), d(:), b(:)
-        real(dp) :: x(size(b)), s(size(b), size(b)), f
+        real(dp) :: x(size(b)), s(size(b), size(b)), l(size(b), size(b)), f
         integer :: i, j, m
         m = size(b)
         do j = 1, m
@@ -477,19 +479,30 @@ contains
                 s(i, j) = sum(a(i, :)*a(j, :)/d)
             end do
         end do
+        l = 0
         f = 1.0e-14_dp*maxval([(s(i, i), i=1, m)])
         do i = 1, m
             s(i, i) = s(i, i) + f
         end do
-        x = b
         do j = 1, m
             do i = j + 1, m
-                f = s(i, j)/s(j, j); s(i, j:) = s(i, j:) - f*s(j, j:); x(i) = x(i) - f*x(j)
+                l(i, j) = s(i, j)/s(j, j); s(i, j:) = s(i, j:) - l(i, j)*s(j, j:)
             end do
         end do
-        do i = m, 1, -1
-            x(i) = (x(i) - dot_product(s(i, i + 1:), x(i + 1:)))/s(i, i)
-        end do
+        x = solve(b)
+        x = x + solve(b - matmul(a, matmul(transpose(a), x)/d))
+    contains
+        function solve(rhs) result(y)
+            real(dp), intent(in) :: rhs(:)
+            real(dp) :: y(size(rhs))
+            integer :: k
+            do k = 1, m
+                y(k) = rhs(k) - dot_product(l(k, :k - 1), y(:k - 1))
+            end do
+            do k = m, 1, -1
+                y(k) = (y(k) - dot_product(s(k, k + 1:), y(k + 1:)))/s(k, k)
+            end do
+        end function solve
     end function normal_solve
 
     function least_norm(a, d, c) result(v)
