@@ -376,7 +376,7 @@ module test_equality_shift
     real(dp), parameter :: wdiag(3) = [-1.0_dp, 2.0_dp, -5.0_dp]
     real(dp), parameter :: gvec(3) = [1.0_dp, 1.0_dp, 0.0_dp]
     type, extends(constrained_problem_t) :: shift3_t
-        real(dp) :: b(3, 3) = 0
+        real(dp) :: b(3, 3) = 0, w(3) = wdiag
         type(cholesky_factorization_t) :: chol
     contains
         procedure :: evaluate => q_evaluate
@@ -390,15 +390,42 @@ module test_equality_shift
         procedure :: constraint_jacobian => q_jacobian
         procedure :: constraint_curvature => q_curvature
     end type
+
+    !> the constraints x3 = 1 and 1e-4 (x1 - 2) = 0, badly scaled to each other
+    type, extends(shift3_t) :: scaled3_t
+    contains
+        procedure :: constraint_count => r_count
+        procedure :: constraints => r_constraints
+        procedure :: constraint_jacobian => r_jacobian
+    end type
 contains
+    integer function r_count(self)
+        class(scaled3_t), intent(inout) :: self
+        r_count = 2
+    end function
+    subroutine r_constraints(self, x, c, status)
+        class(scaled3_t), intent(inout) :: self
+        real(dp), intent(in) :: x(:)
+        real(dp), intent(out) :: c(:)
+        integer, intent(out) :: status
+        c = [x(3) - 1, 1.0e-4_dp*(x(1) - 2)]; status = OPT_OK
+    end subroutine
+    subroutine r_jacobian(self, x, a, status)
+        class(scaled3_t), intent(inout) :: self
+        real(dp), intent(in) :: x(:)
+        real(dp), intent(out) :: a(:, :)
+        integer, intent(out) :: status
+        a(1, :) = [0.0_dp, 0.0_dp, 1.0_dp]; a(2, :) = [1.0e-4_dp, 0.0_dp, 0.0_dp]
+        status = OPT_OK
+    end subroutine
     subroutine q_evaluate(self, x, f, status, g)
         class(shift3_t), intent(inout) :: self
         real(dp), intent(in) :: x(:)
         real(dp), intent(out) :: f
         integer, intent(out) :: status
         real(dp), intent(out), optional :: g(:)
-        f = dot_product(gvec, x) + 0.5_dp*sum(wdiag*x**2)
-        if (present(g)) g = gvec + wdiag*x
+        f = dot_product(gvec, x) + 0.5_dp*sum(self%w*x**2)
+        if (present(g)) g = gvec + self%w*x
         status = OPT_OK
     end subroutine
     subroutine q_hessian(self, x, status)
@@ -415,7 +442,7 @@ contains
         integer :: i
         self%b = 0
         do i = 1, 3
-            self%b(i, i) = wdiag(i)
+            self%b(i, i) = self%w(i)
         end do
         self%b(3, 3) = self%b(3, 3) + rho
         status = OPT_OK
@@ -488,7 +515,7 @@ program test_equality_trust_region
         equality_trust_region_options_t, equality_trust_region_result_t
     use test_equality_problems
     use test_equality_saddle, only: saddle3_t
-    use test_equality_shift, only: shift3_t
+    use test_equality_shift, only: shift3_t, scaled3_t
     implicit none
     integer :: failures
     failures = 0
@@ -504,12 +531,32 @@ program test_equality_trust_region
     call saddle_case()
     call null_space_shift_case()
     call moving_case()
+    call scaled_case()
     if (failures /= 0) then
         write (error_unit, '(i0,a)') failures, ' equality trust-region check(s) failed'
         error stop 1
     end if
     write (*, '(a)') 'PASS'
 contains
+    subroutine scaled_case()
+        ! W = diag(1, 2, 1): x = (2, -1/2, 1), and W x + g + A^T mu = 0 gives
+        ! mu = (-1, -3e4)
+        type(scaled3_t) :: p
+        type(equality_trust_region_options_t) :: options
+        type(equality_trust_region_result_t) :: result
+        real(dp) :: x(3)
+        p%w = [1.0_dp, 2.0_dp, 1.0_dp]
+        x = 0
+        options%gradient_tolerance = 1.0e-10_dp
+        call equality_trust_region(p, x, options, result)
+        if (result%status == TR_CONVERGED .and. &
+            maxval(abs(x - [2.0_dp, -0.5_dp, 1.0_dp])) < 1.0e-8_dp .and. &
+            maxval(abs(result%multipliers - [-1.0_dp, -3.0e4_dp])) < 1.0e-6_dp) return
+        failures = failures + 1
+        write (error_unit, '(a,i0,5es12.4)') 'FAIL badly scaled constraints: status ', result%status, x, &
+            result%multipliers + [1.0_dp, 3.0e4_dp]
+    end subroutine
+
     function rayleigh_min() result(v)
         ! unit eigenvector of [2 1; 1 3] of the eigenvalue (5 - sqrt 5)/2,
         ! with the sign of the start
