@@ -15,6 +15,8 @@ module fortopt_smooth_problem
     !! - factor(shift) and solve(rhs), optional: factor B + shift D, report
     !!   whether it is positive definite, and solve with that factor. The
     !!   defaults report OPT_NOT_PROVIDED.
+    !! - solve_many(rhs), optional: solve for every column of rhs, for a
+    !!   factor that treats them as a block. The default calls solve;
     !! - rebase(x, changed), optional: at an accepted point, after accepted,
     !!   the problem may replace f by another smooth function with the same
     !!   value at x, for a discretisation that follows the iterate (a
@@ -46,6 +48,7 @@ module fortopt_smooth_problem
         procedure(apply_proc), deferred :: apply
         procedure :: factor => no_factor
         procedure :: solve => no_solve
+        procedure :: solve_many => solve_each
         procedure :: scaling => unit_scaling
         procedure :: accepted => nothing_accepted
         procedure :: rebase => no_rebase
@@ -96,6 +99,18 @@ contains
         integer, intent(out) :: status
         status = OPT_NOT_PROVIDED
     end subroutine no_solve
+
+    subroutine solve_each(self, rhs, status)
+        class(smooth_problem_t), intent(inout) :: self
+        real(dp), intent(inout) :: rhs(:, :)
+        integer, intent(out) :: status
+        integer :: j
+        status = OPT_OK
+        do j = 1, size(rhs, 2)
+            call self%solve(rhs(:, j), status)
+            if (status /= OPT_OK) return
+        end do
+    end subroutine solve_each
 
     subroutine unit_scaling(self, d)
         !! positive diagonal D of the trust-region norm |p|_D = sqrt(p.D p),
