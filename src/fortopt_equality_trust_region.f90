@@ -314,7 +314,7 @@ contains
         real(dp), allocatable :: y(:, :), s(:, :), z(:), best(:), wd(:), pc(:), bv(:), rt(:)
         real(dp) :: lam, lo, hi, wn, q2, mw, mc, t, tmax, curv, gdg
         logical :: positive, have
-        integer :: k, st, m, j
+        integer :: k, st, m
         m = size(a, 1)
         nfac = 0; info = TR_CONVERGED; boundary = .false.; have = .false.
         allocate (y(size(r), m), s(m, m), z(size(r)), best(size(r)), wd(size(r)))
@@ -429,10 +429,8 @@ contains
             ! Y = K^-1 A^T and the Cholesky factor of S = A Y
             logical, intent(out) :: ok
             integer :: i, jj
-            do j = 1, m
-                y(:, j) = a(j, :)
-                call problem%solve(y(:, j), st)
-            end do
+            y = transpose(a)
+            call problem%solve_many(y, st)
             s = matmul(a, y)
             ok = .true.
             do jj = 1, m
