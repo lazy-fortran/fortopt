@@ -36,7 +36,7 @@ if(NOT TARGET fortnum)
     # Same revision as fpm.toml.
     FetchContent_Declare(fortnum
         GIT_REPOSITORY https://github.com/lazy-fortran/fortnum.git
-        GIT_TAG ae94d4433d51d04162900f8ccc7e9ba4727a3ec0)
+        GIT_TAG f60da1cafc159175cab413cada209b8a4757771f)
     FetchContent_MakeAvailable(fortnum)
 endif()
 
