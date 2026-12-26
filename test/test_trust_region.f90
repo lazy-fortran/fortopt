@@ -36,6 +36,15 @@ module test_trust_region_problems
         procedure :: dense_hessian => saddle_hessian
     end type
 
+    !> f = (x - 1)^2/2 + soft y^2/2 + y^4/4 with minimum (1, 0): far from it the
+    !> Newton step only takes a third off y, and |grad f| = y^3
+    type, extends(dense_problem_t) :: soft_t
+        real(dp) :: soft = 1.0e-8_dp
+    contains
+        procedure :: evaluate => soft_evaluate
+        procedure :: dense_hessian => soft_hessian
+    end type
+
     !> f = x - log x, defined for x > 0 only
     type, extends(dense_problem_t) :: barrier_t
         integer :: outside = 0
@@ -222,6 +231,26 @@ contains
         status = OPT_OK
     end subroutine
 
+    subroutine soft_evaluate(self, x, f, status, g)
+        class(soft_t), intent(inout) :: self
+        real(dp), intent(in) :: x(:)
+        real(dp), intent(out) :: f
+        integer, intent(out) :: status
+        real(dp), intent(out), optional :: g(:)
+        f = (x(1) - 1)**2/2 + self%soft*x(2)**2/2 + x(2)**4/4
+        if (present(g)) g = [x(1) - 1, self%soft*x(2) + x(2)**3]
+        status = OPT_OK
+    end subroutine
+
+    subroutine soft_hessian(self, x, b, status)
+        class(soft_t), intent(inout) :: self
+        real(dp), intent(in) :: x(:)
+        real(dp), intent(out) :: b(:, :)
+        integer, intent(out) :: status
+        b = reshape([1.0_dp, 0.0_dp, 0.0_dp, self%soft + 3*x(2)**2], [2, 2])
+        status = OPT_OK
+    end subroutine
+
     subroutine barrier_evaluate(self, x, f, status, g)
         class(barrier_t), intent(inout) :: self
         real(dp), intent(in) :: x(:)
@@ -258,7 +287,8 @@ program test_trust_region
     !! trial leaves; a reference that follows the iterate (rebase).
     use, intrinsic :: iso_fortran_env, only: dp => real64, error_unit
     use fortopt_trust_region, only: trust_region_newton, trust_region_options_t, &
-        trust_region_result_t, TR_CONVERGED, TR_SUBPROBLEM_CG, TR_INVALID_OPTIONS
+        trust_region_result_t, TR_CONVERGED, TR_SUBPROBLEM_EXACT, TR_SUBPROBLEM_CG, &
+        TR_INVALID_OPTIONS
     use test_trust_region_problems
     implicit none
     integer :: failures
@@ -270,6 +300,8 @@ program test_trust_region
     call rosenbrock_cg_case()
     call saddle_case()
     call saddle_cg_case()
+    call soft_case(TR_SUBPROBLEM_EXACT)
+    call soft_case(TR_SUBPROBLEM_CG)
     call barrier_case()
     call moving_case()
     call options_case()
@@ -472,6 +504,25 @@ contains
             'moving reference: stationary for the last function')
         call check(norm2([1.0_dp, 4.0_dp]*(x - m%a)) <= 2*m%eps*m%delta + 1.0e-12_dp, &
             'moving reference: within the rebase distance of the minimiser')
+    end subroutine
+
+    subroutine soft_case(subproblem)
+        ! the gradient test alone stops at y^3 = 1e-8, y = 2e-3
+        integer, intent(in) :: subproblem
+        type(soft_t) :: s
+        type(trust_region_options_t) :: opt
+        type(trust_region_result_t) :: res
+        real(dp) :: x(2)
+        x = [3.0_dp, 1.0_dp]
+        opt%subproblem = subproblem
+        opt%relative_tolerance = 0
+        opt%gradient_tolerance = 1.0e-8_dp
+        opt%step_tolerance = 1.0e-10_dp
+        call trust_region_newton(s, x, opt, res)
+        print '(a,i0,a,i0,a,es9.2)', 'soft direction, subproblem ', subproblem, ': iterations ', &
+            res%iterations, ', |y| ', abs(x(2))
+        call check(res%status == TR_CONVERGED .and. abs(x(1) - 1) <= 1.0e-8_dp .and. &
+            abs(x(2)) <= 1.0e-6_dp, 'soft direction: minimiser')
     end subroutine
 
     subroutine barrier_case()
