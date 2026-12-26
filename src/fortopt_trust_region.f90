@@ -52,6 +52,9 @@ module fortopt_trust_region
         !> converged at |grad f| <= max(gradient_tolerance, relative_tolerance |grad f(x0)|)
         real(dp) :: gradient_tolerance = 0.0_dp
         real(dp) :: relative_tolerance = 1.0e-8_dp
+        !> > 0: and where the step inside the region is |p|_D <= step_tolerance |x|_D. Along
+        !> a direction of small curvature a small gradient leaves a large error of x
+        real(dp) :: step_tolerance = 0.0_dp
         integer :: max_iterations = 200
         !> <= 0: the first Newton step where B is positive definite, else |grad f|_(D^-1);
         !> with TR_SUBPROBLEM_CG |M^-1 grad f|_M
@@ -93,13 +96,14 @@ contains
         type(trust_region_result_t), intent(out) :: result
         real(dp), allocatable :: g(:), gt(:), p(:), xt(:), d(:)
         real(dp) :: f, ft, target, radius, pred, ared, rho, pnorm, pd
-        logical :: boundary, model, positive, hard, have_m, have_gt, changed
+        logical :: boundary, model, positive, hard, have_m, have_gt, changed, small_gradient
         integer :: n, st, it, nfac, ncg, info
 
         if (.not. (options%eta >= 0.0_dp .and. options%eta < 0.25_dp .and. &
                    options%kappa > 0.0_dp .and. options%kappa < 3.0_dp .and. &
                    options%max_radius > 0.0_dp .and. options%gradient_tolerance >= 0.0_dp .and. &
-                   options%relative_tolerance >= 0.0_dp)) then
+                   options%relative_tolerance >= 0.0_dp .and. &
+                   options%step_tolerance >= 0.0_dp)) then
             result%status = TR_INVALID_OPTIONS
             return
         end if
@@ -124,7 +128,9 @@ contains
             result%f = f; result%gradient_norm = norm2(g); result%radius = radius
             if (options%verbose) print '(a,i5,es24.15,2es11.3)', 'trust region ', it - 1, f, &
                 result%gradient_norm, radius
-            if (result%gradient_norm <= target) then
+            small_gradient = result%gradient_norm <= target
+            if (small_gradient .and. (options%step_tolerance <= 0.0_dp .or. &
+                result%gradient_norm <= 0.0_dp)) then
                 result%status = TR_CONVERGED
                 return
             end if
@@ -188,6 +194,11 @@ contains
                 return
             end if
             pd = dnorm(p, d)
+            if (small_gradient .and. .not. boundary .and. &
+                pd <= options%step_tolerance*dnorm(x, d)) then
+                result%status = TR_CONVERGED
+                return
+            end if
             ! no model decrease, or a step below the roundoff of x: the
             ! gradient sits at its floor
             if (.not. pred > 0.0_dp .or. pd <= 10*epsilon(1.0_dp)*dnorm(x, d)) then
