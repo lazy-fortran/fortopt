@@ -7,7 +7,7 @@ license = "MIT"
 copyright = "Copyright 2026 lazy-fortran"
 
 [dependencies]
-fortnum = { git = "https://github.com/lazy-fortran/fortnum.git", rev = "7d9e19cd01fdb6030eae21f3555aa58c27c8e7e8" }
+fortnum = { git = "https://github.com/lazy-fortran/fortnum.git", rev = "3ca42bfff96c50ee81cd7db2a7724cedd3568be5" }
 
 [build]
 auto-tests = true
