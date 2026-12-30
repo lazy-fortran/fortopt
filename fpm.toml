@@ -7,7 +7,7 @@ license = "MIT"
 copyright = "Copyright 2026 lazy-fortran"
 
 [dependencies]
-fortnum = { git = "https://github.com/lazy-fortran/fortnum.git", rev = "3ca42bfff96c50ee81cd7db2a7724cedd3568be5" }
+fortnum = { git = "https://github.com/lazy-fortran/fortnum.git", rev = "bc7a8ad597702c8a29b167dfd71ebd2ad99a5817" }
 
 [build]
 auto-tests = true
@@ -39,3 +39,6 @@ source = false
 graph = false
 search = true
 md_extensions = ["markdown.extensions.toc"]
+
+[extra.fo]
+raise-pins = true
